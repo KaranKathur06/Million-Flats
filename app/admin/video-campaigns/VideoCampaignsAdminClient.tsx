@@ -1,7 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { CircleAlert, Film, LoaderCircle, RefreshCw, Settings2 } from 'lucide-react'
+import { CircleAlert, Film, LoaderCircle, RefreshCw, Settings2, Upload } from 'lucide-react'
+import Link from 'next/link'
 
 type AdminReel = {
   id: string
@@ -222,9 +223,14 @@ export default function VideoCampaignsAdminClient() {
           <h1 className="mt-1 text-2xl font-semibold text-white sm:text-3xl">Video reels & campaigns</h1>
           <p className="mt-2 max-w-2xl text-sm text-slate-300">Review creatives, schedule paid campaigns, and govern rotating inventory. Placements remain shared; exclusive ownership is not available.</p>
         </div>
-        <button type="button" onClick={() => void refresh()} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 text-sm font-medium text-white hover:bg-white/10">
-          <RefreshCw className="h-4 w-4" /> Refresh queue
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <Link href="/admin/video-campaigns/upload" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl bg-amber-400 px-4 text-sm font-semibold text-slate-950 hover:bg-amber-300">
+            <Upload className="h-4 w-4" /> Upload a reel
+          </Link>
+          <button type="button" onClick={() => void refresh()} className="inline-flex min-h-10 items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-4 text-sm font-medium text-white hover:bg-white/10">
+            <RefreshCw className="h-4 w-4" /> Refresh queue
+          </button>
+        </div>
       </header>
 
       {error ? <div role="alert" className="flex items-start gap-2 rounded-xl border border-rose-400/30 bg-rose-500/10 p-4 text-sm text-rose-100"><CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div> : null}
@@ -234,8 +240,8 @@ export default function VideoCampaignsAdminClient() {
       <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-5 text-sm text-slate-300" aria-labelledby="reel-workflow-heading">
         <h2 id="reel-workflow-heading" className="font-semibold text-white">How reels reach the site</h2>
         <ol className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <li><span className="font-semibold text-white">1. Upload:</span> Agents, agencies, and developers upload MP4/WebM videos from their <a className="text-amber-300 underline underline-offset-2 hover:text-amber-200" href="/agent/video-campaigns">Agent</a>, <a className="text-amber-300 underline underline-offset-2 hover:text-amber-200" href="/agency/video-campaigns">Agency</a>, or <a className="text-amber-300 underline underline-offset-2 hover:text-amber-200" href="/developer/video-campaigns">Developer</a> Video Campaigns dashboard. This admin page does not currently upload videos.</li>
-          <li><span className="font-semibold text-white">2. Review:</span> Creators submit verified uploads; admins approve or reject them in Creative review. Approved reels can appear organically.</li>
+          <li><span className="font-semibold text-white">1. Upload:</span> Creators upload MP4/WebM videos from their <a className="text-amber-300 underline underline-offset-2 hover:text-amber-200" href="/agent/video-campaigns">Agent</a>, <a className="text-amber-300 underline underline-offset-2 hover:text-amber-200" href="/agency/video-campaigns">Agency</a>, or <a className="text-amber-300 underline underline-offset-2 hover:text-amber-200" href="/developer/video-campaigns">Developer</a> dashboard. Admins can add platform-owned reels using the Upload a reel action above.</li>
+          <li><span className="font-semibold text-white">2. Review:</span> Uploads are privately verified and submitted to this Creative review queue. Admins approve or reject them; approved reels can appear organically.</li>
           <li><span className="font-semibold text-white">3. Campaign:</span> Creators request a package for an approved reel. Admins review and schedule it; the creator pays after approval before sponsored delivery.</li>
           <li><span className="font-semibold text-white">4. Visibility:</span> Eligible approved reels rotate in the homepage “The MillionFlats reel” section when `VIDEO_REELS_ENABLED=true`. Sponsored delivery also needs an eligible paid campaign.</li>
         </ol>
