@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { buildAssetUrl } from '@/lib/assetUrl'
+import { getPrismaErrorCode, isPrismaAvailabilityError } from '@/lib/prisma/errors'
 import { resolveDeveloperLogo, resolveProjectImage } from '@/lib/media/resolveMedia'
 import { resolveProjectMediaUrl } from '@/lib/media/resolveMediaServer'
 import { calculateProjectPricingSummary } from '@/lib/projectPricing'
@@ -149,7 +150,11 @@ async function loadBrochure(projectId: string, brochureUrl: string | null | unde
       }
     }
   } catch (err) {
-    console.error('[getPublicProjectBySlug] brochure lookup failed', { projectId, err })
+    if (isPrismaAvailabilityError(err)) throw err
+    console.error('[getPublicProjectBySlug] brochure lookup failed', {
+      projectId,
+      code: getPrismaErrorCode(err),
+    })
   }
 
   return null
@@ -161,7 +166,8 @@ async function loadDeveloperProjectCount(developerId: string | undefined) {
     return await (prisma as any).project.count({
       where: { developerId, status: 'PUBLISHED', isDeleted: false },
     })
-  } catch {
+  } catch (err) {
+    if (isPrismaAvailabilityError(err)) throw err
     return 0
   }
 }
@@ -186,6 +192,8 @@ export async function getPublicProjectBySlug(rawSlug: string) {
           select: publicProjectDetailSelect,
         })
       } catch (err) {
+        if (isPrismaAvailabilityError(err)) throw err
+
         // Prisma provider may not support `mode` on older versions; fall back to a broader contains lookup
         try {
           const candidates = await (prisma as any).project.findMany({
@@ -197,8 +205,8 @@ export async function getPublicProjectBySlug(rawSlug: string) {
           if (match) {
             project = await (prisma as any).project.findUnique({ where: { id: match.id }, select: publicProjectDetailSelect })
           }
-        } catch (e) {
-          // ignore fallback errors
+        } catch (fallbackError) {
+          if (isPrismaAvailabilityError(fallbackError)) throw fallbackError
         }
       }
     }
@@ -233,7 +241,10 @@ export async function getPublicProjectBySlug(rawSlug: string) {
             developer: { select: { name: true } },
           },
         })
-        .catch(() => []),
+        .catch((err: unknown) => {
+          if (isPrismaAvailabilityError(err)) throw err
+          return []
+        }),
     ])
 
     const developer = project.developer
@@ -290,7 +301,8 @@ export async function getPublicProjectBySlug(rawSlug: string) {
       })),
     }
   } catch (err) {
-    console.error('[getPublicProjectBySlug]', { slug, err })
+    if (isPrismaAvailabilityError(err)) throw err
+    console.error('[getPublicProjectBySlug]', { slug, code: getPrismaErrorCode(err) })
     return null
   }
 }

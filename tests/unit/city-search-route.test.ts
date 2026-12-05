@@ -1,3 +1,13 @@
+jest.mock('next/server', () => ({
+  NextResponse: {
+    json: (body: unknown, init?: { status?: number; headers?: HeadersInit }) => ({
+      status: init?.status ?? 200,
+      headers: new Headers(init?.headers),
+      json: async () => body,
+    }),
+  },
+}))
+
 jest.mock('@/lib/prisma', () => ({
   prisma: {
     city: { findMany: jest.fn() },
@@ -50,5 +60,20 @@ describe('city-scoped project search route', () => {
         ]),
       }),
     ]))
+  })
+
+  it('returns a sanitized retryable response when project data is unavailable', async () => {
+    projectFindMany.mockRejectedValueOnce(
+      Object.assign(new Error('Can\'t reach database server at private-db.example:5432'), { code: 'P1001' }),
+    )
+
+    const response = await GET(new Request('http://localhost/api/search/projects?sortBy=newest'))
+    const body = await response.json()
+
+    expect(response.status).toBe(503)
+    expect(response.headers.get('Retry-After')).toBe('60')
+    expect(body.error.code).toBe('DATABASE_UNAVAILABLE')
+    expect(body.error.message).toContain('temporarily unavailable')
+    expect(JSON.stringify(body)).not.toContain('private-db.example')
   })
 })

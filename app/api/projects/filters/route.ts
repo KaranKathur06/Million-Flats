@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { buildProjectCityFilter, resolveCitySearchScope } from '@/lib/citySearch'
+import { respondToPrismaAvailabilityError } from '@/lib/api/prismaUnavailable'
 
 export const dynamic = 'force-dynamic'
 
@@ -57,6 +58,13 @@ export async function GET(req: Request) {
             { headers: { 'Cache-Control': 'no-store, max-age=0' } }
         )
     } catch (err) {
+        const unavailable = respondToPrismaAvailabilityError(
+            err,
+            'GET /api/projects/filters',
+            'Project filters are temporarily unavailable. Please try again shortly.',
+        )
+        if (unavailable) return unavailable
+
         console.error('[GET /api/projects/filters]', err)
         return NextResponse.json({ success: false, message: 'Unable to load project filters' }, { status: 500 })
     }

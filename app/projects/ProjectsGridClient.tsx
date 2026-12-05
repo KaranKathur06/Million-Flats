@@ -118,7 +118,7 @@ export default function ProjectsGridClient({
     const [projects, setProjects] = useState<ProjectItem[]>([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
-    const [totalProjects, setTotalProjects] = useState(0)
+    const [totalProjects, setTotalProjects] = useState<number | null>(null)
     const [totalPages, setTotalPages] = useState(1)
     const [suggestions, setSuggestions] = useState<string[]>([])
 
@@ -235,8 +235,12 @@ export default function ProjectsGridClient({
                     }).catch(() => {})
                 } catch {}
             }
-        } catch (err: any) {
-            setError(err.message || 'Something went wrong')
+        } catch {
+            setProjects([])
+            setTotalProjects(null)
+            setTotalPages(1)
+            setSuggestions([])
+            setError('Project results are temporarily unavailable. Please try again shortly.')
         } finally {
             setLoading(false)
         }
@@ -325,7 +329,7 @@ export default function ProjectsGridClient({
                             </h1>
                             <p className="mt-0.5 max-w-2xl text-xs text-gray-400">{initialBanner.subheadline}</p>
                         </div>
-                        {!loading && (
+                        {!loading && totalProjects !== null && (
                             <span className="text-sm text-gray-400 shrink-0">
                                 {totalProjects} project{totalProjects !== 1 ? 's' : ''} found
                             </span>
@@ -472,8 +476,16 @@ export default function ProjectsGridClient({
 
                 {/* Error */}
                 {error && (
-                    <div className="mb-8 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-                        {error}
+                    <div className="mb-8 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+                        <span role="alert">{error}</span>
+                        <button
+                            type="button"
+                            onClick={() => void fetchProjects()}
+                            disabled={loading}
+                            className="rounded-lg border border-red-300 bg-white px-4 py-2 font-semibold text-red-700 transition hover:bg-red-100 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                            Try again
+                        </button>
                     </div>
                 )}
 

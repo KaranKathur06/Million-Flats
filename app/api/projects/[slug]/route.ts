@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { buildAssetUrl } from '@/lib/assetUrl'
 import { calculateProjectPricingSummary } from '@/lib/projectPricing'
 import { MEDIA_FALLBACKS } from '@/lib/media/resolveMedia'
+import { respondToPrismaAvailabilityError } from '@/lib/api/prismaUnavailable'
+import { isPrismaAvailabilityError } from '@/lib/prisma/errors'
 
 const FALLBACK_IMAGE = MEDIA_FALLBACKS.project
 
@@ -235,6 +237,8 @@ export async function GET(_req: Request, { params }: { params: { slug: string } 
                     },
                 })
             } catch (err) {
+                if (isPrismaAvailabilityError(err)) throw err
+
                 // If case-insensitive mode isn't supported, attempt a conservative server-side match
                 try {
                     const candidates = await (prisma as any).project.findMany({ where: { status: 'PUBLISHED', isDeleted: false }, select: { id: true, slug: true }, take: 50 })
@@ -312,6 +316,7 @@ export async function GET(_req: Request, { params }: { params: { slug: string } 
                         } })
                     }
                 } catch (e) {
+                    if (isPrismaAvailabilityError(e)) throw e
                     // ignore
                 }
             }
@@ -458,6 +463,13 @@ export async function GET(_req: Request, { params }: { params: { slug: string } 
             })),
         })
     } catch (err: any) {
+        const unavailable = respondToPrismaAvailabilityError(
+            err,
+            'GET /api/projects/[slug]',
+            'Project details are temporarily unavailable. Please try again shortly.',
+        )
+        if (unavailable) return unavailable
+
         console.error('[GET /api/projects/[slug]]', err)
         return NextResponse.json({ success: false, message: 'Internal error' }, { status: 500 })
     }

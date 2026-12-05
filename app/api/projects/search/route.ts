@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { respondToPrismaAvailabilityError } from '@/lib/api/prismaUnavailable'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,6 +43,13 @@ export async function GET(req: Request) {
 
         return NextResponse.json({ success: true, projects })
     } catch (err: any) {
+        const unavailable = respondToPrismaAvailabilityError(
+            err,
+            'GET /api/projects/search',
+            'Project search is temporarily unavailable. Please try again shortly.',
+        )
+        if (unavailable) return unavailable
+
         console.error('[GET /api/projects/search]', err)
         return NextResponse.json({ success: false, message: 'Internal error' }, { status: 500 })
     }

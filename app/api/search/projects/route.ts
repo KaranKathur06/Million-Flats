@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { MEDIA_FALLBACKS, resolveDeveloperLogo, resolveProjectImage } from '@/lib/media/resolveMedia'
 import { getProjectListing } from '@/lib/services/ProjectListingService'
 import { buildProjectCityFilter, resolveCitySearchScope } from '@/lib/citySearch'
+import { respondToPrismaAvailabilityError } from '@/lib/api/prismaUnavailable'
 
 export const dynamic = 'force-dynamic'
 
@@ -306,6 +307,13 @@ export async function GET(req: Request) {
             suggestions,
         })
     } catch (err: any) {
+        const unavailable = respondToPrismaAvailabilityError(
+            err,
+            'GET /api/search/projects',
+            'Project results are temporarily unavailable. Please try again shortly.',
+        )
+        if (unavailable) return unavailable
+
         console.error('[GET /api/search/projects]', err?.message || err)
         return NextResponse.json(
             { success: false, message: 'Internal error' },

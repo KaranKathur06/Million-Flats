@@ -17,3 +17,17 @@ export function isPrismaConnectionError(error: unknown): boolean {
     lower.includes('connection pool timeout')
   )
 }
+
+export function isPrismaAvailabilityError(error: unknown): boolean {
+  if (isPrismaConnectionError(error)) return true
+  if (!error || typeof error !== 'object' || !('code' in error)) return false
+
+  return String((error as { code?: string }).code) === 'P2024'
+}
+
+export function getPrismaErrorCode(error: unknown): string | null {
+  if (!error || typeof error !== 'object' || !('code' in error)) return null
+
+  const code = (error as { code?: unknown }).code
+  return typeof code === 'string' ? code : null
+}

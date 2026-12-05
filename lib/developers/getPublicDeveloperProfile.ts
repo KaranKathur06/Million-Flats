@@ -8,6 +8,7 @@ import {
   MEDIA_FALLBACKS,
 } from '@/lib/media/resolveMedia'
 import { buildAssetUrl } from '@/lib/assetUrl'
+import { getPrismaErrorCode, isPrismaAvailabilityError } from '@/lib/prisma/errors'
 
 function mapCountry(code?: string | null) {
   if (code === 'INDIA') return 'India'
@@ -212,9 +213,11 @@ export async function getPublicDeveloperProfile(rawSlug: string): Promise<Develo
       if (developer.status === 'INACTIVE' || developer.isDeleted) return null
       return mapDeveloperToProfile(developer, normalizedSlug)
     } catch (err) {
+      if (isPrismaAvailabilityError(err)) throw err
+
       console.warn('[getPublicDeveloperProfile] query attempt failed', {
         slug: normalizedSlug,
-        err,
+        code: getPrismaErrorCode(err),
       })
     }
   }

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
+import { respondToPrismaAvailabilityError } from '@/lib/api/prismaUnavailable'
+import { isPrismaAvailabilityError } from '@/lib/prisma/errors'
 
 export async function GET(
   _req: Request,
@@ -37,7 +39,9 @@ export async function GET(
     let developer: any = null
     try {
       developer = await runQuery(true)
-    } catch {
+    } catch (error) {
+      if (isPrismaAvailabilityError(error)) throw error
+
       developer = await runQuery(false)
     }
 
@@ -53,6 +57,13 @@ export async function GET(
       { headers: { 'Cache-Control': 'no-store, max-age=0' } }
     )
   } catch (error) {
+    const unavailable = respondToPrismaAvailabilityError(
+      error,
+      'GET /api/developers/[slug]',
+      'Developer details are temporarily unavailable. Please try again shortly.',
+    )
+    if (unavailable) return unavailable
+
     console.error('Developer detail fetch error:', error)
     return NextResponse.json(
       { success: false, message: 'Failed to fetch developer' },
