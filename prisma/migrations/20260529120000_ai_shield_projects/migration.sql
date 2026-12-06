@@ -1,10 +1,23 @@
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'AIShieldStatus') THEN
+    CREATE TYPE "AIShieldStatus" AS ENUM (
+      'FAIR',
+      'OVERPRICED',
+      'UNDERPRICED',
+      'SUSPICIOUS',
+      'INSUFFICIENT_DATA'
+    );
+  END IF;
+END $$;
+
 -- CreateTable
 CREATE TABLE "ai_shield_projects" (
     "id" TEXT NOT NULL,
     "project_id" TEXT NOT NULL,
     "is_ai_enabled" BOOLEAN NOT NULL DEFAULT false,
     "is_ai_featured" BOOLEAN NOT NULL DEFAULT false,
-    "ai_status" "VerixShieldStatus",
+    "ai_status" "AIShieldStatus",
     "confidence_score" DOUBLE PRECISION,
     "fair_value" DOUBLE PRECISION,
     "low_estimate" DOUBLE PRECISION,
