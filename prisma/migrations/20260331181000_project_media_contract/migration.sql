@@ -66,6 +66,30 @@ EXCEPTION
   WHEN duplicate_object THEN NULL;
 END $$;
 
+CREATE TABLE IF NOT EXISTS "project_leads" (
+  "id" TEXT NOT NULL,
+  "project_id" TEXT NOT NULL,
+  "name" TEXT NOT NULL,
+  "email" TEXT NOT NULL,
+  "phone" TEXT NOT NULL,
+  "message" TEXT,
+  "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "project_leads_pkey" PRIMARY KEY ("id")
+);
+
+CREATE INDEX IF NOT EXISTS "project_leads_project_id_idx" ON "project_leads"("project_id");
+CREATE INDEX IF NOT EXISTS "project_leads_email_idx" ON "project_leads"("email");
+
+DO $$
+BEGIN
+  ALTER TABLE "project_leads"
+    ADD CONSTRAINT "project_leads_project_id_fkey"
+    FOREIGN KEY ("project_id") REFERENCES "projects"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION
+  WHEN duplicate_object THEN NULL;
+END $$;
+
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_type WHERE typname = 'ProjectImageCategory') THEN

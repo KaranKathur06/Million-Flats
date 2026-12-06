@@ -5,7 +5,7 @@ MillionFlats treats deployed Prisma migrations as immutable production artifacts
 ## Rules
 
 1. Never edit a migration that has successfully applied in any environment.
-2. A failed migration may be corrected only when its logs confirm no SQL took effect; mark the failed attempt rolled back before redeploying. If any SQL took effect, preserve the migration and repair forward.
+2. Before correcting a failed migration, audit which statements may have taken effect. Mark the failed attempt rolled back only after those effects are either safely reversed or the corrected migration is safe to rerun. Otherwise preserve history and repair forward.
 3. Historical migrations are archive records, not editable source.
 4. Production fixes are always new migrations.
 5. Do not apply manual database edits outside reviewed migrations.
