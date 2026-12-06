@@ -1,4 +1,4 @@
-﻿CREATE TABLE IF NOT EXISTS "lead_magnets" (
+CREATE TABLE IF NOT EXISTS "lead_magnets" (
   "id" TEXT NOT NULL,
   "slug" TEXT NOT NULL,
   "title" TEXT NOT NULL,
