@@ -715,7 +715,7 @@ model Agent {
   archivePriorUserStatus UserStatus?              @map("archive_prior_user_status")
   archivePriorApproved   Boolean?                 @map("archive_prior_approved")
   archiveSecurityVersion Int?                     @map("archive_security_version")
-  agencyId               String?                  @map("agency_id")
+  agencyId               String?                  @map("agency_id") @db.Uuid
   company                String?                  @map("company_name")
   license                String?                  @unique @map("license_number")
   licenseAuthority       String?                  @map("license_authority")
@@ -838,7 +838,7 @@ model FeaturedAgentClick {
 }
 
 model Agency {
-  id          String      @id @default(uuid())
+  id          String      @id @default(uuid()) @db.Uuid
   name        String
   countryCode CountryCode @default(UAE) @map("country")
   countryIso2 String?     @map("country_iso2") @db.Char(2)
@@ -4037,7 +4037,7 @@ model AgencyProfile {
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   // Link to the existing admin-seeded agencies table (optional merge)
-  linkedAgencyId String? @map("linked_agency_id")
+  linkedAgencyId String? @map("linked_agency_id") @db.Uuid
   linkedAgency   Agency? @relation(fields: [linkedAgencyId], references: [id], onDelete: SetNull)
 
   // Identity

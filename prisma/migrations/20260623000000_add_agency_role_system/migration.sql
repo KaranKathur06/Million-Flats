@@ -68,7 +68,7 @@ END $$;
 CREATE TABLE IF NOT EXISTS "agency_profiles" (
   "id"                       TEXT NOT NULL,
   "user_id"                  TEXT NOT NULL,
-  "linked_agency_id"         TEXT,
+  "linked_agency_id"         UUID,
 
   -- Identity
   "agency_name"              TEXT,
@@ -142,11 +142,6 @@ CREATE TABLE IF NOT EXISTS "agency_profiles" (
   "total_listings"           INTEGER NOT NULL DEFAULT 0,
   "total_closed_deals"       INTEGER NOT NULL DEFAULT 0,
 
-  -- VerixAgency
-  "verix_agency_score"       INTEGER,
-  "verix_score_breakdown"    JSONB,
-  "verix_scored_at"          TIMESTAMP(3),
-
   -- Admin
   "approved_by"              TEXT,
   "approved_at"              TIMESTAMP(3),
@@ -162,6 +157,37 @@ CREATE TABLE IF NOT EXISTS "agency_profiles" (
 
   CONSTRAINT "agency_profiles_pkey" PRIMARY KEY ("id")
 );
+
+DO $$
+DECLARE
+  linked_agency_id_data_type TEXT;
+BEGIN
+  SELECT data_type
+  INTO linked_agency_id_data_type
+  FROM information_schema.columns
+  WHERE table_schema = 'public'
+    AND table_name = 'agency_profiles'
+    AND column_name = 'linked_agency_id';
+
+  IF linked_agency_id_data_type IS NULL THEN
+    ALTER TABLE "agency_profiles" ADD COLUMN "linked_agency_id" UUID;
+  ELSIF linked_agency_id_data_type IN ('text', 'character varying') THEN
+    IF EXISTS (
+      SELECT 1
+      FROM "agency_profiles"
+      WHERE "linked_agency_id" IS NOT NULL
+        AND "linked_agency_id" !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    ) THEN
+      RAISE EXCEPTION 'Cannot convert agency_profiles.linked_agency_id to UUID: invalid existing values must be reviewed';
+    END IF;
+
+    ALTER TABLE "agency_profiles"
+      ALTER COLUMN "linked_agency_id" TYPE UUID
+      USING "linked_agency_id"::UUID;
+  ELSIF linked_agency_id_data_type <> 'uuid' THEN
+    RAISE EXCEPTION 'Cannot reconcile agency_profiles.linked_agency_id: expected TEXT or UUID, found %', linked_agency_id_data_type;
+  END IF;
+END $$;
 
 CREATE UNIQUE INDEX IF NOT EXISTS "agency_profiles_user_id_key"            ON "agency_profiles" ("user_id");
 CREATE UNIQUE INDEX IF NOT EXISTS "agency_profiles_slug_key"               ON "agency_profiles" ("slug");
