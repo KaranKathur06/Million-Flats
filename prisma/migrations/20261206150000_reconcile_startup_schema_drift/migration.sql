@@ -1,0 +1,233 @@
+DO $$
+BEGIN
+  IF to_regtype('"public"."Role"') IS NULL THEN
+    CREATE TYPE "Role" AS ENUM (
+      'USER', 'BUYER', 'AGENT', 'DEVELOPER', 'AGENCY',
+      'MODERATOR', 'VERIFIER', 'ADMIN', 'SUPERADMIN'
+    );
+  ELSE
+    ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'BUYER';
+    ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'DEVELOPER';
+    ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'MODERATOR';
+    ALTER TYPE "Role" ADD VALUE IF NOT EXISTS 'VERIFIER';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF to_regtype('"public"."AgentVerificationDocumentType"') IS NULL THEN
+    CREATE TYPE "AgentVerificationDocumentType" AS ENUM (
+      'LICENSE', 'ID', 'PAN', 'AADHAR', 'PASSPORT', 'RERA_CERTIFICATE',
+      'BROKER_LICENSE', 'GST_CERTIFICATE', 'SELFIE_ID', 'GOVERNMENT_ID',
+      'REAL_ESTATE_LICENSE', 'SELFIE_VERIFICATION', 'ADDRESS_PROOF',
+      'AGENCY_CERTIFICATE'
+    );
+  ELSE
+    ALTER TYPE "AgentVerificationDocumentType" ADD VALUE IF NOT EXISTS 'GOVERNMENT_ID';
+    ALTER TYPE "AgentVerificationDocumentType" ADD VALUE IF NOT EXISTS 'REAL_ESTATE_LICENSE';
+    ALTER TYPE "AgentVerificationDocumentType" ADD VALUE IF NOT EXISTS 'SELFIE_VERIFICATION';
+    ALTER TYPE "AgentVerificationDocumentType" ADD VALUE IF NOT EXISTS 'AGENCY_CERTIFICATE';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF to_regtype('"public"."CountryCode"') IS NULL THEN
+    CREATE TYPE "CountryCode" AS ENUM ('UAE', 'INDIA');
+  ELSIF EXISTS (
+    SELECT 1
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    JOIN pg_namespace n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'public'
+      AND t.typname = 'CountryCode'
+      AND e.enumlabel = 'India'
+  ) AND NOT EXISTS (
+    SELECT 1
+    FROM pg_enum e
+    JOIN pg_type t ON t.oid = e.enumtypid
+    JOIN pg_namespace n ON n.oid = t.typnamespace
+    WHERE n.nspname = 'public'
+      AND t.typname = 'CountryCode'
+      AND e.enumlabel = 'INDIA'
+  ) THEN
+    ALTER TYPE "CountryCode" RENAME VALUE 'India' TO 'INDIA';
+  ELSE
+    ALTER TYPE "CountryCode" ADD VALUE IF NOT EXISTS 'INDIA';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF to_regtype('"public"."ManualPropertyStatus"') IS NULL THEN
+    CREATE TYPE "ManualPropertyStatus" AS ENUM (
+      'DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'REJECTED', 'SOLD', 'ARCHIVED'
+    );
+  ELSE
+    ALTER TYPE "ManualPropertyStatus" ADD VALUE IF NOT EXISTS 'SOLD';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF to_regtype('"public"."AuditEntityType"') IS NULL THEN
+    CREATE TYPE "AuditEntityType" AS ENUM (
+      'MANUAL_PROPERTY', 'AGENT', 'USER', 'HERO_BANNER', 'ECOSYSTEM_PARTNER',
+      'ECOSYSTEM_PARTNER_APPLICATION', 'PROJECT', 'DEVELOPER_PROFILE',
+      'AGENCY_PROFILE', 'TEAM_MEMBER', 'TEAM_ACCESS', 'LEAD', 'SYSTEM_SETTING'
+    );
+  ELSE
+    ALTER TYPE "AuditEntityType" ADD VALUE IF NOT EXISTS 'ECOSYSTEM_PARTNER';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF to_regtype('"public"."AuditAction"') IS NULL THEN
+    CREATE TYPE "AuditAction" AS ENUM (
+      'DRAFT_DELETED', 'PUBLISHED_ARCHIVED', 'PUBLISHED_CLONED_TO_DRAFT',
+      'ADMIN_APPROVED', 'ADMIN_REJECTED', 'ADMIN_FLAGGED', 'ADMIN_ESCALATED',
+      'ADMIN_REQUEST_INFO', 'ADMIN_ARCHIVED', 'ADMIN_RESTORED',
+      'ADMIN_CLONED_TO_DRAFT', 'ADMIN_AGENT_APPROVED', 'AGENT_APPROVED',
+      'AGENT_APPROVED_OVERRIDE', 'AGENT_REJECTED', 'ADMIN_AGENT_GO_LIVE',
+      'ADMIN_AGENT_UNSUSPENDED', 'ADMIN_AGENT_SUSPENDED', 'ADMIN_AGENT_BANNED',
+      'ADMIN_AGENT_ROLE_REVOKED', 'ADMIN_AGENT_DELETED',
+      'ADMIN_AGENT_PROFILESTATUS_OVERRIDDEN', 'ADMIN_AGENT_UNDER_REVIEW',
+      'ADMIN_AGENT_REJECTED', 'ADMIN_AGENT_FLAGGED', 'ADMIN_DOCUMENT_APPROVED',
+      'ADMIN_DOCUMENT_REJECTED', 'ADMIN_USER_BANNED', 'ADMIN_USER_DELETED',
+      'ADMIN_USER_ROLE_CHANGED', 'ADMIN_USER_EMAIL_VERIFIED', 'USER_EMAIL_VERIFIED',
+      'AGENT_PROFILE_SUBMITTED', 'ECOSYSTEM_PARTNER_APPLIED',
+      'ADMIN_ECOSYSTEM_PARTNER_STAGE_CHANGED', 'PROJECT_SOFT_DELETED',
+      'PROJECT_RESTORED', 'PROJECT_HARD_DELETED', 'PROJECT_ARCHIVED',
+      'DEVELOPER_PROFILE_SUBMITTED', 'ADMIN_DEVELOPER_APPROVED',
+      'ADMIN_DEVELOPER_REJECTED', 'ADMIN_DEVELOPER_VERIFIED',
+      'ADMIN_DEVELOPER_SUSPENDED', 'ADMIN_DEVELOPER_UNSUSPENDED',
+      'ADMIN_DEVELOPER_FEATURED', 'ADMIN_DEVELOPER_DOCUMENT_APPROVED',
+      'ADMIN_DEVELOPER_DOCUMENT_REJECTED', 'ADMIN_DEVELOPER_LINKED',
+      'AGENCY_PROFILE_SUBMITTED', 'ADMIN_AGENCY_APPROVED',
+      'ADMIN_AGENCY_REJECTED', 'ADMIN_AGENCY_VERIFIED', 'ADMIN_AGENCY_SUSPENDED',
+      'ADMIN_AGENCY_UNSUSPENDED', 'ADMIN_AGENCY_FEATURED', 'ADMIN_AGENCY_LINKED',
+      'ADMIN_ECOSYSTEM_BANNER_UPLOADED', 'ADMIN_ECOSYSTEM_BANNER_REPLACED',
+      'ADMIN_ECOSYSTEM_BANNER_REMOVED', 'ADMIN_ECOSYSTEM_PARTNER_CREATED',
+      'ADMIN_ECOSYSTEM_PARTNER_UPDATED', 'ADMIN_ECOSYSTEM_PARTNER_STATUS_CHANGED',
+      'ADMIN_ECOSYSTEM_PARTNER_VERIFICATION_CHANGED',
+      'ADMIN_ECOSYSTEM_PARTNER_FEATURED_CHANGED',
+      'ADMIN_ECOSYSTEM_PARTNER_MEDIA_UPLOADED',
+      'ADMIN_ECOSYSTEM_PARTNER_MEDIA_REPLACED',
+      'ADMIN_ECOSYSTEM_PARTNER_MEDIA_DELETED', 'ADMIN_HERO_BANNER_CREATED',
+      'ADMIN_HERO_BANNER_UPDATED', 'ADMIN_HERO_BANNER_STATUS_CHANGED',
+      'ADMIN_HERO_BANNER_IMAGE_REMOVED', 'TEAM_ACCESS_GRANTED',
+      'TEAM_ACCESS_REVOKED', 'TEAM_MEMBER_CREATED', 'TEAM_MEMBER_UPDATED',
+      'TEAM_MEMBER_ACTIVATED', 'TEAM_MEMBER_DEACTIVATED', 'TEAM_MEMBER_DELETED',
+      'TEAM_MEMBER_REORDERED', 'LEAD_ARCHIVED', 'LEAD_RESTORED',
+      'LEAD_PERMANENTLY_DELETED', 'AI_LOGIN_POLICY_UPDATED',
+      'ECOSYSTEM_PARTNER_MEMBER_CHANGED', 'ECOSYSTEM_PARTNER_CHANGE_REVIEWED',
+      'ADMIN_ECOSYSTEM_CATEGORY_UPDATED', 'ECOSYSTEM_PARTNER_PROFILE_EDITED'
+    );
+  ELSE
+    ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'ADMIN_FLAGGED';
+    ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'ADMIN_ESCALATED';
+    ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'ADMIN_REQUEST_INFO';
+    ALTER TYPE "AuditAction" ADD VALUE IF NOT EXISTS 'AGENT_REJECTED';
+  END IF;
+END $$;
+
+DO $$
+BEGIN
+  IF to_regtype('"public"."AgentStatus"') IS NULL THEN
+    CREATE TYPE "AgentStatus" AS ENUM (
+      'REGISTERED', 'EMAIL_VERIFIED', 'PROFILE_INCOMPLETE', 'PROFILE_COMPLETED',
+      'DOCUMENTS_UPLOADED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'SUSPENDED'
+    );
+  END IF;
+  IF to_regtype('"public"."UserRole"') IS NULL THEN
+    CREATE TYPE "UserRole" AS ENUM ('ADMIN', 'EDITOR', 'AUTHOR');
+  END IF;
+  IF to_regtype('"public"."InquiryStatus"') IS NULL THEN
+    CREATE TYPE "InquiryStatus" AS ENUM (
+      'PENDING', 'RESPONDED', 'NEW', 'CONTACTED', 'VISIT_SCHEDULED',
+      'NEGOTIATION', 'CLOSED', 'LOST'
+    );
+  END IF;
+  IF to_regtype('"public"."ModerationCaseStatus"') IS NULL THEN
+    CREATE TYPE "ModerationCaseStatus" AS ENUM ('OPEN', 'CLOSED');
+  END IF;
+  IF to_regtype('"public"."ModerationQueue"') IS NULL THEN
+    CREATE TYPE "ModerationQueue" AS ENUM ('NORMAL', 'HIGH_RISK');
+  END IF;
+  IF to_regtype('"public"."ModerationDecision"') IS NULL THEN
+    CREATE TYPE "ModerationDecision" AS ENUM (
+      'APPROVED', 'REJECTED', 'FLAGGED', 'ESCALATED', 'REQUEST_INFO'
+    );
+  END IF;
+  IF to_regtype('"public"."ReportStatus"') IS NULL THEN
+    CREATE TYPE "ReportStatus" AS ENUM ('OPEN', 'REVIEWED', 'CLOSED');
+  END IF;
+  IF to_regtype('"public"."UnitAvailabilityStatus"') IS NULL THEN
+    CREATE TYPE "UnitAvailabilityStatus" AS ENUM ('available', 'sold_out');
+  END IF;
+  IF to_regtype('"public"."UnitMediaType"') IS NULL THEN
+    CREATE TYPE "UnitMediaType" AS ENUM ('interior', 'video', '3d');
+  END IF;
+  IF to_regtype('"public"."ProjectPaymentPlanItemType"') IS NULL THEN
+    CREATE TYPE "ProjectPaymentPlanItemType" AS ENUM ('BASE_PRICE', 'FEE');
+  END IF;
+  IF to_regtype('"public"."PaymentProvider"') IS NULL THEN
+    CREATE TYPE "PaymentProvider" AS ENUM ('RAZORPAY', 'STRIPE', 'MANUAL');
+  END IF;
+  IF to_regtype('"public"."PaymentStatus"') IS NULL THEN
+    CREATE TYPE "PaymentStatus" AS ENUM (
+      'PENDING', 'PROCESSING', 'AUTHORIZED', 'CAPTURED', 'FAILED',
+      'REFUNDED', 'PARTIALLY_REFUNDED', 'CANCELLED'
+    );
+  END IF;
+  IF to_regtype('"public"."PaymentType"') IS NULL THEN
+    CREATE TYPE "PaymentType" AS ENUM (
+      'SUBSCRIPTION', 'FEATURED_LISTING', 'VERIFICATION', 'ADDON'
+    );
+  END IF;
+  IF to_regtype('"public"."MarketListingSource"') IS NULL THEN
+    CREATE TYPE "MarketListingSource" AS ENUM (
+      'INTERNAL', 'SCRAPED', 'GOVERNMENT', 'PARTNER'
+    );
+  END IF;
+END $$;
+
+ALTER TABLE "agents"
+  ADD COLUMN IF NOT EXISTS "status" "AgentStatus" NOT NULL DEFAULT 'REGISTERED';
+
+ALTER TABLE "agent_subscriptions"
+  ADD COLUMN IF NOT EXISTS "featured_limit" INTEGER,
+  ADD COLUMN IF NOT EXISTS "lead_priority" TEXT;
+
+ALTER TABLE "agent_documents"
+  ADD COLUMN IF NOT EXISTS "s3_key" TEXT,
+  ADD COLUMN IF NOT EXISTS "file_name" TEXT,
+  ADD COLUMN IF NOT EXISTS "mime_type" TEXT,
+  ADD COLUMN IF NOT EXISTS "size_bytes" INTEGER,
+  ADD COLUMN IF NOT EXISTS "updated_at" TIMESTAMP(3);
+
+UPDATE "agent_documents"
+SET "updated_at" = COALESCE("updated_at", "created_at", CURRENT_TIMESTAMP)
+WHERE "updated_at" IS NULL;
+
+ALTER TABLE "agent_documents"
+  ALTER COLUMN "updated_at" SET NOT NULL;
+
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+    FROM "agent_documents"
+    GROUP BY "agent_id", "document_type"
+    HAVING COUNT(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'Cannot add agent_documents(agent_id, document_type) unique index: duplicate document rows exist';
+  END IF;
+END $$;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "agent_documents_agent_id_document_type_key"
+  ON "agent_documents"("agent_id", "document_type");
+
+ALTER TABLE IF EXISTS "project_payment_plans"
+  ADD COLUMN IF NOT EXISTS "item_type" "ProjectPaymentPlanItemType" NOT NULL DEFAULT 'BASE_PRICE';
