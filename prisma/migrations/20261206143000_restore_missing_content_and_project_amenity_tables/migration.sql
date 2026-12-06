@@ -102,3 +102,96 @@ CREATE TABLE IF NOT EXISTS "project_amenities" (
 
 CREATE INDEX IF NOT EXISTS "project_amenities_project_id_idx"
   ON "project_amenities"("project_id");
+
+CREATE TABLE IF NOT EXISTS "project_videos" (
+  "id" TEXT NOT NULL,
+  "project_id" TEXT NOT NULL,
+  "video_url" TEXT NOT NULL,
+  "title" TEXT,
+  "thumbnail" TEXT,
+  "sort_order" INTEGER,
+  "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "project_videos_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "project_videos_project_id_fkey"
+    FOREIGN KEY ("project_id") REFERENCES "projects"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS "project_videos_project_id_idx"
+  ON "project_videos"("project_id");
+
+CREATE TABLE IF NOT EXISTS "project_locations" (
+  "id" TEXT NOT NULL,
+  "project_id" TEXT NOT NULL,
+  "latitude" DOUBLE PRECISION,
+  "longitude" DOUBLE PRECISION,
+  "address" TEXT,
+  "map_url" TEXT,
+  "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  "updated_at" TIMESTAMP(3) NOT NULL,
+  CONSTRAINT "project_locations_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "project_locations_project_id_fkey"
+    FOREIGN KEY ("project_id") REFERENCES "projects"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "project_locations_project_id_key"
+  ON "project_locations"("project_id");
+
+CREATE TABLE IF NOT EXISTS "project_nearby_places" (
+  "id" TEXT NOT NULL,
+  "project_id" TEXT NOT NULL,
+  "name" TEXT NOT NULL,
+  "category" TEXT,
+  "distance" TEXT,
+  "sort_order" INTEGER,
+  "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "project_nearby_places_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "project_nearby_places_project_id_fkey"
+    FOREIGN KEY ("project_id") REFERENCES "projects"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS "project_nearby_places_project_id_idx"
+  ON "project_nearby_places"("project_id");
+
+CREATE TABLE IF NOT EXISTS "project_brochures" (
+  "id" TEXT NOT NULL,
+  "project_id" TEXT NOT NULL,
+  "file_url" TEXT NOT NULL,
+  "s3_key" TEXT,
+  "file_name" TEXT NOT NULL,
+  "file_size" INTEGER,
+  "mime_type" TEXT NOT NULL DEFAULT 'application/pdf',
+  "uploaded_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "project_brochures_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "project_brochures_project_id_fkey"
+    FOREIGN KEY ("project_id") REFERENCES "projects"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "project_brochures_project_id_key"
+  ON "project_brochures"("project_id");
+
+CREATE TABLE IF NOT EXISTS "brochure_downloads" (
+  "id" TEXT NOT NULL,
+  "user_id" TEXT NOT NULL,
+  "project_id" TEXT NOT NULL,
+  "ip_address" TEXT,
+  "user_agent" TEXT,
+  "downloaded_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "brochure_downloads_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "brochure_downloads_user_id_fkey"
+    FOREIGN KEY ("user_id") REFERENCES "users"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT "brochure_downloads_project_id_fkey"
+    FOREIGN KEY ("project_id") REFERENCES "projects"("id")
+    ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS "brochure_downloads_user_id_idx"
+  ON "brochure_downloads"("user_id");
+CREATE INDEX IF NOT EXISTS "brochure_downloads_project_id_idx"
+  ON "brochure_downloads"("project_id");
+CREATE INDEX IF NOT EXISTS "brochure_downloads_downloaded_at_idx"
+  ON "brochure_downloads"("downloaded_at");
