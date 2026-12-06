@@ -15,13 +15,3 @@ CREATE INDEX IF NOT EXISTS "projects_is_featured_featured_order_idx" ON "project
 
 ALTER TABLE "project_floor_plans"
   ADD COLUMN IF NOT EXISTS "bathrooms" INTEGER;
-
-UPDATE "project_media"
-SET "category" = 'gallery'::"ProjectImageCategory"
-WHERE LOWER(COALESCE("media_type", '')) IN ('gallery', 'featured')
-  AND "category" IS NULL;
-
-UPDATE "project_media"
-SET "category" = 'floor_plan'::"ProjectImageCategory"
-WHERE LOWER(COALESCE("media_type", '')) IN ('floor_plan', 'floor-plan', 'floorplan')
-  AND "category" IS NULL;
