@@ -6,6 +6,7 @@
 
 import { prisma } from '@/lib/prisma'
 import { isPrismaInfrastructureError } from '@/lib/imports/core/retry-pool-timeout'
+import { approvedImportAgentWhere, isAgentImportApproved } from '@/lib/agentImportEligibility'
 
 export interface OwnershipSignal {
   type: 'explicit_id' | 'city_match' | 'locality_match' | 'geo_proximity' | 'agent_specialization'
@@ -37,7 +38,6 @@ export interface OwnershipResolutionInput {
 }
 
 const SUPPORTED_SOURCES = ['squareyards', '99acres', 'reelly']
-const APPROVED_AGENT_STATUSES = ['APPROVED', 'EMAIL_VERIFIED', 'PROFILE_COMPLETED', 'DOCUMENTS_UPLOADED']
 
 /**
  * Calculate distance between two lat/lon coordinates (in km)
@@ -80,14 +80,6 @@ function isSourceAuthorized(source: string | undefined | null): boolean {
   return SUPPORTED_SOURCES.includes(source.toLowerCase())
 }
 
-/**
- * Validate agent status is appropriate for accepting imports
- */
-function isAgentApproved(status: string | null | undefined): boolean {
-  if (!status) return false
-  return APPROVED_AGENT_STATUSES.includes(status)
-}
-
 export async function resolveOwnership(input: OwnershipResolutionInput): Promise<OwnershipResolution> {
   const signals: OwnershipSignal[] = []
   const warnings: string[] = []
@@ -110,13 +102,39 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
     try {
       const agent = await prisma.agent.findUnique({
         where: { id: input.agentId },
-        select: { id: true, status: true, approved: true },
+        select: {
+          id: true,
+          approved: true,
+          status: true,
+          verificationStatus: true,
+          profileStatus: true,
+          archivedAt: true,
+          user: { select: { status: true } },
+        },
       })
 
       if (!agent) {
         warnings.push(`Explicit agentId '${input.agentId}' not found in system`)
-      } else if (!isAgentApproved(agent.status)) {
-        warnings.push(`Agent '${input.agentId}' has status '${agent.status}' (not approved)`)
+        return {
+          resolved: false,
+          agentId: null,
+          confidence: 0,
+          signals,
+          warnings,
+          requiresManualReview: true,
+          reason: 'Explicit agentId was not found',
+        }
+      } else if (!isAgentImportApproved(agent)) {
+        warnings.push(`Agent '${input.agentId}' is not currently approved and active (status '${agent.status}')`)
+        return {
+          resolved: false,
+          agentId: null,
+          confidence: 0,
+          signals,
+          warnings,
+          requiresManualReview: true,
+          reason: 'Explicit agentId is not currently approved and active',
+        }
       } else {
         signals.push({
           type: 'explicit_id',
@@ -151,6 +169,7 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
             equals: city,
             mode: 'insensitive',
           },
+          agent: approvedImportAgentWhere,
           ...(input.locality && {
             OR: [
               { locality: null }, // Agents serving entire city
@@ -166,8 +185,12 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
           agent: {
             select: {
               id: true,
-              status: true,
               approved: true,
+              status: true,
+              verificationStatus: true,
+              profileStatus: true,
+              archivedAt: true,
+              user: { select: { status: true } },
             },
           },
         },
@@ -176,7 +199,7 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
 
       if (serviceAreaQuery.length > 0) {
         // Filter for approved agents
-        const approvedAreas = serviceAreaQuery.filter((area) => isAgentApproved(area.agent.status))
+        const approvedAreas = serviceAreaQuery.filter((area) => isAgentImportApproved(area.agent))
 
         if (approvedAreas.length > 0) {
           // Prefer exact locality match if available
@@ -250,9 +273,7 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
         where: {
           latitude: { not: null },
           longitude: { not: null },
-          agent: {
-            status: { in: APPROVED_AGENT_STATUSES as any },
-          },
+          agent: approvedImportAgentWhere,
         },
         select: {
           agentId: true,
@@ -263,7 +284,12 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
           agent: {
             select: {
               id: true,
+              approved: true,
               status: true,
+              verificationStatus: true,
+              profileStatus: true,
+              archivedAt: true,
+              user: { select: { status: true } },
             },
           },
         },
@@ -271,6 +297,7 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
       })
 
       const proximityMatches = nearbyAreas
+        .filter((area) => isAgentImportApproved(area.agent))
         .map((area) => {
           if (area.latitude === null || area.longitude === null) return null
           const distance = geoDistance(input.latitude!, input.longitude!, area.latitude, area.longitude)
@@ -302,9 +329,7 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
     try {
       const specializations = await prisma.agentSpecialization.findMany({
         where: {
-          agent: {
-            status: { in: APPROVED_AGENT_STATUSES as any },
-          },
+          agent: approvedImportAgentWhere,
         },
         select: {
           agentId: true,
@@ -312,7 +337,12 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
           agent: {
             select: {
               id: true,
+              approved: true,
               status: true,
+              verificationStatus: true,
+              profileStatus: true,
+              archivedAt: true,
+              user: { select: { status: true } },
             },
           },
         },
@@ -320,7 +350,7 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
 
       const propertyType = input.propertyType.toLowerCase()
       const matchingSpecs = specializations.filter((spec) =>
-        spec.propertyType.toLowerCase().includes(propertyType),
+        isAgentImportApproved(spec.agent) && spec.propertyType.toLowerCase().includes(propertyType),
       )
 
       for (const spec of matchingSpecs.slice(0, 3)) {
@@ -438,15 +468,23 @@ export async function validateAgentIsApproved(agentId: string): Promise<{ valid:
   try {
     const agent = await prisma.agent.findUnique({
       where: { id: agentId },
-      select: { id: true, status: true, approved: true },
+      select: {
+        id: true,
+        approved: true,
+        status: true,
+        verificationStatus: true,
+        profileStatus: true,
+        archivedAt: true,
+        user: { select: { status: true } },
+      },
     })
 
     if (!agent) {
       return { valid: false, reason: `Agent '${agentId}' not found` }
     }
 
-    if (!isAgentApproved(agent.status)) {
-      return { valid: false, reason: `Agent status is '${agent.status}' (not approved)` }
+    if (!isAgentImportApproved(agent)) {
+      return { valid: false, reason: `Agent is not currently approved and active (status '${agent.status}')` }
     }
 
     return { valid: true, reason: 'Agent is approved and active' }

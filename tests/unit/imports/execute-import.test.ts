@@ -68,7 +68,15 @@ describe('import commit orchestration', () => {
     mockedPrisma.importBatch.updateMany.mockResolvedValue({ count: 1 })
     mockedPrisma.importBatch.update.mockResolvedValue({})
     mockedPrisma.importRecord.update.mockResolvedValue({})
-    mockedPrisma.agent.findUnique.mockResolvedValue({ id: 'agent-1', status: 'APPROVED', approved: true })
+    mockedPrisma.agent.findUnique.mockResolvedValue({
+      id: 'agent-1',
+      approved: true,
+      status: 'APPROVED',
+      verificationStatus: 'APPROVED',
+      profileStatus: 'VERIFIED',
+      archivedAt: null,
+      user: { status: 'ACTIVE' },
+    })
     mockedPrisma.$transaction.mockImplementation(async (callback: any) => callback(createTransaction()))
   })
 
@@ -189,6 +197,42 @@ describe('import commit orchestration', () => {
     expect(mockedRevalidatePath).toHaveBeenCalledTimes(2)
     expect(mockedRevalidatePath).toHaveBeenCalledWith('/buy')
     expect(mockedRevalidatePath).toHaveBeenCalledWith('/properties')
+  })
+
+  it('does not commit a property owned by a pending agent', async () => {
+    mockedPrisma.importRequestIdempotency.findUnique.mockResolvedValue(null)
+    mockedPrisma.importBatch.findUnique.mockResolvedValue({
+      id: 'batch-1',
+      status: 'READY_TO_COMMIT',
+      entityType: 'PROPERTY',
+      mode: 'PARTIAL',
+    })
+    mockedPrisma.importRecord.findMany
+      .mockResolvedValueOnce([{
+        id: 'pending-owner-record',
+        status: 'READY',
+        canonicalPayload: { agentId: 'agent-pending', title: 'Pending owner property' },
+        sourceRow: 1,
+      }])
+      .mockResolvedValueOnce([{ status: 'ERROR', commitAction: 'COMMIT_FAILED' }])
+    mockedPrisma.agent.findUnique.mockResolvedValue({
+      id: 'agent-pending',
+      approved: false,
+      status: 'REGISTERED',
+      verificationStatus: 'PENDING',
+      profileStatus: 'DRAFT',
+      archivedAt: null,
+      user: { status: 'ACTIVE' },
+    })
+
+    await expect(executeImport({ batchId: 'batch-1', idempotencyKey: 'user-1:pending-owner' })).resolves.toMatchObject({
+      status: 'FAILED',
+      created: 0,
+      failed: 1,
+      results: [expect.objectContaining({ status: 'failed', reason: expect.stringContaining('not currently approved') })],
+    })
+
+    expect(mockedCreateManualProperty).not.toHaveBeenCalled()
   })
 
   it('retries failed and ready rows, excludes committed rows, and reports cumulative outcomes', async () => {

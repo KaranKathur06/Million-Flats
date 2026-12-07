@@ -21,6 +21,15 @@ import { resolveOwnership, validateAgentIsApproved } from '@/lib/imports/relatio
 import { prisma } from '@/lib/prisma'
 
 const mockPrisma = prisma as jest.Mocked<typeof prisma>
+const approvedAgent = (id: string) => ({
+  id,
+  approved: true,
+  status: 'APPROVED',
+  verificationStatus: 'APPROVED',
+  profileStatus: 'VERIFIED',
+  archivedAt: null,
+  user: { status: 'ACTIVE' },
+})
 
 describe('Ownership Resolution', () => {
   beforeEach(() => {
@@ -40,10 +49,7 @@ describe('Ownership Resolution', () => {
     })
 
     it('accepts authorized sources', async () => {
-      (mockPrisma.agent.findUnique as jest.Mock).mockResolvedValue({
-        id: 'ag1',
-        status: 'APPROVED',
-      } as any)
+      ;(mockPrisma.agent.findUnique as jest.Mock).mockResolvedValue(approvedAgent('ag1') as any)
 
       const result = await resolveOwnership({
         agentId: 'ag1',
@@ -56,11 +62,7 @@ describe('Ownership Resolution', () => {
 
   describe('Strategy 1: Explicit agentId', () => {
     it('resolves with explicit agentId if agent exists and is approved', async () => {
-      (mockPrisma.agent.findUnique as jest.Mock).mockResolvedValue({
-        id: 'ag123',
-        status: 'APPROVED',
-        approved: true,
-      } as any)
+      ;(mockPrisma.agent.findUnique as jest.Mock).mockResolvedValue(approvedAgent('ag123') as any)
 
       const result = await resolveOwnership({
         agentId: 'ag123',
@@ -85,10 +87,37 @@ describe('Ownership Resolution', () => {
       expect(result.warnings).toContainEqual(expect.stringContaining("not found"))
     })
 
+    it('does not replace an invalid explicit owner with a city match', async () => {
+      (mockPrisma.agent.findUnique as jest.Mock).mockResolvedValue(null)
+      ;(mockPrisma.agentServiceArea.findMany as jest.Mock).mockResolvedValue([
+        {
+          agentId: 'approved-city-agent',
+          locality: null,
+          city: 'Mumbai',
+          agent: approvedAgent('approved-city-agent'),
+        } as any,
+      ])
+
+      const result = await resolveOwnership({
+        agentId: 'missing-explicit-agent',
+        city: 'Mumbai',
+        sourceProvider: 'squareyards',
+      })
+
+      expect(result.resolved).toBe(false)
+      expect(result.reason).toContain('Explicit agentId')
+      expect(mockPrisma.agentServiceArea.findMany).not.toHaveBeenCalled()
+    })
+
     it('warns if explicit agentId has non-approved status', async () => {
       (mockPrisma.agent.findUnique as jest.Mock).mockResolvedValue({
         id: 'ag123',
-        status: 'PENDING',
+        approved: false,
+        status: 'REGISTERED',
+        verificationStatus: 'PENDING',
+        profileStatus: 'DRAFT',
+        archivedAt: null,
+        user: { status: 'ACTIVE' },
       } as any)
 
       const result = await resolveOwnership({
@@ -96,7 +125,7 @@ describe('Ownership Resolution', () => {
         sourceProvider: 'squareyards',
       })
 
-      expect(result.warnings).toContainEqual(expect.stringContaining('not approved'))
+      expect(result.warnings).toContainEqual(expect.stringContaining('not currently approved'))
       expect(result.resolved).toBe(false)
     })
   })
@@ -147,7 +176,7 @@ describe('Ownership Resolution', () => {
           city: 'Mumbai',
           latitude: 19.06,
           longitude: 72.83,
-          agent: { id: 'ag1', status: 'APPROVED' },
+          agent: approvedAgent('ag1'),
         } as any,
         {
           agentId: 'ag2',
@@ -155,7 +184,7 @@ describe('Ownership Resolution', () => {
           city: 'Mumbai',
           latitude: null,
           longitude: null,
-          agent: { id: 'ag2', status: 'APPROVED' },
+          agent: approvedAgent('ag2'),
         } as any,
       ])
 
@@ -177,7 +206,7 @@ describe('Ownership Resolution', () => {
           agentId: 'ag2',
           locality: null,
           city: 'Mumbai',
-          agent: { id: 'ag2', status: 'APPROVED' },
+          agent: approvedAgent('ag2'),
         } as any,
       ])
 
@@ -199,13 +228,13 @@ describe('Ownership Resolution', () => {
           agentId: 'ag1',
           locality: 'Locality A',
           city: 'Mumbai',
-          agent: { id: 'ag1', status: 'APPROVED' },
+          agent: approvedAgent('ag1'),
         } as any,
         {
           agentId: 'ag2',
           locality: 'Locality B',
           city: 'Mumbai',
-          agent: { id: 'ag2', status: 'APPROVED' },
+          agent: approvedAgent('ag2'),
         } as any,
       ])
 
@@ -237,13 +266,21 @@ describe('Ownership Resolution', () => {
           agentId: 'ag1',
           locality: 'Bandra',
           city: 'Mumbai',
-          agent: { id: 'ag1', status: 'PENDING' },
+          agent: {
+            id: 'ag1',
+            approved: false,
+            status: 'REGISTERED',
+            verificationStatus: 'PENDING',
+            profileStatus: 'DRAFT',
+            archivedAt: null,
+            user: { status: 'ACTIVE' },
+          },
         } as any,
         {
           agentId: 'ag2',
           locality: null,
           city: 'Mumbai',
-          agent: { id: 'ag2', status: 'APPROVED' },
+          agent: approvedAgent('ag2'),
         } as any,
       ])
 
@@ -266,7 +303,7 @@ describe('Ownership Resolution', () => {
           latitude: 19.06,
           longitude: 72.83,
           city: 'Mumbai',
-          agent: { id: 'ag1', status: 'APPROVED' },
+          agent: approvedAgent('ag1'),
         } as any,
       ])
 
@@ -290,7 +327,7 @@ describe('Ownership Resolution', () => {
           latitude: 19.06,
           longitude: 72.83,
           city: 'Mumbai',
-          agent: { id: 'ag_close', status: 'APPROVED' },
+          agent: approvedAgent('ag_close'),
         } as any,
       ])
 
@@ -313,7 +350,7 @@ describe('Ownership Resolution', () => {
         {
           agentId: 'ag1',
           propertyType: 'APARTMENT',
-          agent: { id: 'ag1', status: 'APPROVED' },
+          agent: approvedAgent('ag1'),
         } as any,
       ])
 
@@ -335,7 +372,7 @@ describe('Ownership Resolution', () => {
           agentId: 'ag_city',
           locality: null,
           city: 'Mumbai',
-          agent: { id: 'ag_city', status: 'APPROVED' },
+          agent: approvedAgent('ag_city'),
         } as any,
       ])
 
@@ -354,13 +391,13 @@ describe('Ownership Resolution', () => {
           agentId: 'ag1',
           locality: 'Area1',
           city: 'Mumbai',
-          agent: { id: 'ag1', status: 'APPROVED' },
+          agent: approvedAgent('ag1'),
         } as any,
         {
           agentId: 'ag2',
           locality: 'Area2',
           city: 'Mumbai',
-          agent: { id: 'ag2', status: 'APPROVED' },
+          agent: approvedAgent('ag2'),
         } as any,
       ])
 
@@ -390,10 +427,7 @@ describe('Ownership Resolution', () => {
 
   describe('validateAgentIsApproved', () => {
     it('validates agent is approved', async () => {
-      (mockPrisma.agent.findUnique as jest.Mock).mockResolvedValue({
-        id: 'ag1',
-        status: 'APPROVED',
-      } as any)
+      ;(mockPrisma.agent.findUnique as jest.Mock).mockResolvedValue(approvedAgent('ag1') as any)
 
       const result = await validateAgentIsApproved('ag1')
 
@@ -412,13 +446,18 @@ describe('Ownership Resolution', () => {
     it('rejects agent with non-approved status', async () => {
       (mockPrisma.agent.findUnique as jest.Mock).mockResolvedValue({
         id: 'ag1',
-        status: 'PENDING',
+        approved: false,
+        status: 'REGISTERED',
+        verificationStatus: 'PENDING',
+        profileStatus: 'DRAFT',
+        archivedAt: null,
+        user: { status: 'ACTIVE' },
       } as any)
 
       const result = await validateAgentIsApproved('ag1')
 
       expect(result.valid).toBe(false)
-      expect(result.reason).toContain('not approved')
+      expect(result.reason).toContain('not currently approved')
     })
   })
 })

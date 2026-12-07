@@ -256,7 +256,7 @@ export async function POST(req: Request) {
           return NextResponse.json(
             {
               success: false,
-              message: `This email is already registered as a ${roleLabel('AGENT')}. Please use a different email.`,
+              message: 'This email already has an agent account. Please sign in or use Forgot Password to access it.',
             },
             { status: 400 }
           )

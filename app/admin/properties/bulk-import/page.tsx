@@ -6,6 +6,18 @@ import toast, { Toaster } from 'react-hot-toast'
 import GlobalDropdown from '@/components/ui/GlobalDropdown'
 
 type Step = 'setup' | 'upload' | 'discovery' | 'review' | 'result'
+type ImportOwnerOption = {
+    id: string
+    name: string
+    email: string
+    company: string | null
+    approved: boolean
+    verificationStatus: string
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
 
 const steps: Array<{ id: Step; label: string; number: string }> = [
     { id: 'setup', label: 'Configure', number: '01' },
@@ -87,7 +99,9 @@ export default function ImportCenterPage() {
     const [mode, setMode] = useState('PARTIAL')
     const [propertyIntent, setPropertyIntent] = useState<'SALE' | 'RENT'>('SALE')
     const [category, setCategory] = useState('')
-    const [approvedAgents, setApprovedAgents] = useState<Array<{ id: string; name: string | null; email: string; company: string | null }>>([])
+    const [importOwners, setImportOwners] = useState<ImportOwnerOption[]>([])
+    const [ownersLoading, setOwnersLoading] = useState(true)
+    const [ownerLoadError, setOwnerLoadError] = useState('')
     const [ownerMode, setOwnerMode] = useState<'select' | 'other'>('select')
     const [ownerSelection, setOwnerSelection] = useState('')
     const [customOwnerName, setCustomOwnerName] = useState('')
@@ -107,26 +121,45 @@ export default function ImportCenterPage() {
         }).catch(() => undefined)
     }, [])
 
-    useEffect(() => {
-        fetch('/api/admin/agents?approved=1', { cache: 'no-store' }).then((response) => response.json()).then((payload) => {
-            if (Array.isArray(payload.items)) {
-                const list = payload.items
-                    .map((item: any) => {
-                        const agent = item.agent || {}
-                        if (!agent.id || !item.email) return null
-                        return {
-                            id: agent.id,
-                            name: item.name || 'Unnamed agent',
-                            email: item.email,
-                            company: agent.company || null,
-                        }
-                    })
-                    .filter(Boolean) as Array<{ id: string; name: string; email: string; company: string | null }>
-                setApprovedAgents(list)
-                if (list.length && !ownerSelection) setOwnerSelection(list[0].id)
+    const loadImportOwners = useCallback(async () => {
+        setOwnersLoading(true)
+        setOwnerLoadError('')
+        try {
+            const response = await fetch('/api/admin/agents?includePending=1', { cache: 'no-store' })
+            const payload = await parseJsonResponse(response)
+            if (!response.ok || !payload?.success || !Array.isArray(payload.items)) {
+                throw new Error(payload?.message || 'Unable to load eligible property owners.')
             }
-        }).catch(() => undefined)
+
+            const list: ImportOwnerOption[] = payload.items.flatMap((rawItem: unknown): ImportOwnerOption[] => {
+                    if (!isRecord(rawItem) || !isRecord(rawItem.agent)) return []
+                    const item = rawItem
+                    const agent = rawItem.agent
+                    if (typeof agent.id !== 'string' || typeof item.email !== 'string') return []
+                    return [{
+                        id: agent.id,
+                        name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : 'Unnamed agent',
+                        email: item.email,
+                        company: typeof agent.company === 'string' ? agent.company : null,
+                        approved: agent.approved === true,
+                        verificationStatus: typeof agent.verificationStatus === 'string' ? agent.verificationStatus : 'PENDING',
+                    }]
+                })
+
+            setImportOwners(list)
+            setOwnerSelection((current) => list.some((agent) => agent.id === current) ? current : list[0]?.id || '')
+        } catch (value) {
+            setImportOwners([])
+            setOwnerSelection('')
+            setOwnerLoadError(value instanceof Error ? value.message : 'Unable to load eligible property owners.')
+        } finally {
+            setOwnersLoading(false)
+        }
     }, [])
+
+    useEffect(() => {
+        void loadImportOwners()
+    }, [loadImportOwners])
 
     useEffect(() => {
         if (entity !== 'ECOSYSTEM_PARTNER') return
@@ -138,23 +171,23 @@ export default function ImportCenterPage() {
 
     const currentIndex = steps.findIndex((item) => item.id === step)
     const sourcePreview = useMemo(() => file ? `${(file.size / 1024).toFixed(1)} KB` : 'No source selected', [file])
-    const selectedOwnerAgent = useMemo(() => approvedAgents.find((agent) => agent.id === ownerSelection) || null, [approvedAgents, ownerSelection])
+    const selectedOwnerAgent = useMemo(() => importOwners.find((agent) => agent.id === ownerSelection) || null, [importOwners, ownerSelection])
     const resolveOwnerId = useCallback(() => {
         if (ownerMode === 'select') return ownerSelection
         if (!customOwnerName.trim()) return ''
-        const matched = approvedAgents.find((agent) => {
+        const matched = importOwners.find((agent) => {
             const values = [agent.name, agent.company, agent.email].filter(Boolean).map((value) => String(value).trim().toLowerCase())
             const input = customOwnerName.trim().toLowerCase()
             return values.some((value) => value === input || value.includes(input))
         })
         return matched?.id || ''
-    }, [approvedAgents, customOwnerName, ownerMode, ownerSelection])
+    }, [importOwners, customOwnerName, ownerMode, ownerSelection])
     const agentId = useMemo(() => resolveOwnerId(), [resolveOwnerId])
     const ownershipSummary = useMemo(() => {
         if (entity !== 'PROPERTY') return 'Adapter-managed'
-        if (selectedOwnerAgent) return `Approved owner: ${selectedOwnerAgent.name}`
+        if (selectedOwnerAgent) return `${selectedOwnerAgent.approved ? 'Approved' : 'Pending approval'}: ${selectedOwnerAgent.name}`
         if (customOwnerName.trim()) return `Custom owner: ${customOwnerName.trim()}`
-        return 'Needs approved owner'
+        return 'Needs eligible owner'
     }, [customOwnerName, entity, selectedOwnerAgent])
     const contractRows = useMemo(() => [
         ['Destination', entity === 'PROPERTY' ? 'Property catalog' : entity],
@@ -162,10 +195,10 @@ export default function ImportCenterPage() {
         ['Mode', mode === 'STRICT' ? 'All issues block' : 'Valid records proceed'],
         ['Source', file?.name || 'Waiting for file'],
     ], [entity, file?.name, mode, ownershipSummary])
-    const approvedAgentOptions = useMemo(() => approvedAgents.map((agent) => ({
+    const ownerOptions = useMemo(() => importOwners.map((agent) => ({
         value: agent.id,
-        label: `${agent.name}${agent.company ? ` · ${agent.company}` : ''}`,
-    })).concat({ value: '__other__', label: 'Other' }), [approvedAgents])
+        label: `${agent.name}${agent.company ? ` · ${agent.company}` : ''} · ${agent.approved ? 'Approved' : agent.verificationStatus.replaceAll('_', ' ')}`,
+    })).concat({ value: '__other__', label: 'Other' }), [importOwners])
 
     const loadDemo = useCallback(() => {
         const demo = new File([DEMO_JSON], 'demo-properties.json', { type: 'application/json' })
@@ -195,16 +228,16 @@ export default function ImportCenterPage() {
         if (entity === 'PROPERTY') {
             if (ownerMode === 'other') {
                 const customName = customOwnerName.trim()
-                if (!customName) return setError('Type the owner name or choose a listed approved agent.')
-                const matched = approvedAgents.find((agent) => {
+                if (!customName) return setError('Type the owner name or choose a listed eligible agent.')
+                const matched = importOwners.find((agent) => {
                     const values = [agent.name, agent.company, agent.email].filter(Boolean).map((value) => String(value).trim().toLowerCase())
                     const input = customName.toLowerCase()
                     return values.some((value) => value === input || value.includes(input))
                 })
-                if (!matched) return setError('No approved agent matches that name. Select a listed approved agent instead.')
+                if (!matched) return setError('No eligible agent matches that name. Select a listed agent instead.')
                 setOwnerSelection(matched.id)
             } else if (!ownerSelection.trim()) {
-                return setError('Choose an approved agent for this property import.')
+                return setError('Choose an eligible agent for this property import.')
             }
         }
         setBusy(true); setError('')
@@ -230,14 +263,17 @@ export default function ImportCenterPage() {
 
     const analyze = async () => {
         const resolvedOwnerId = resolveOwnerId()
-        if (entity === 'PROPERTY' && ownerMode === 'other' && !resolvedOwnerId) {
-            setError('No approved agent matches the custom owner name. Select a listed approved agent instead.')
+        if (entity === 'PROPERTY' && !resolvedOwnerId) {
+            setError(ownerMode === 'other'
+                ? 'No eligible agent matches the custom owner name. Select a listed agent instead.'
+                : 'Choose an eligible agent before analyzing this property import.')
             return
         }
         setBusy(true); setError('')
         try {
+            const analysisRequest = entity === 'PROPERTY' ? { ownerAgentId: resolvedOwnerId } : {}
             const response = await fetch(`/api/admin/bulk-import/${batchId}/analyze`, {
-                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ownerAgentId: resolvedOwnerId }),
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(analysisRequest),
             })
             const payload = await parseJsonResponse(response)
             if (!response.ok || !payload.success) throw new Error(payload.message || 'Analysis failed.')
@@ -313,7 +349,7 @@ export default function ImportCenterPage() {
                                 {entity === 'PROPERTY' && (
                                     <div className="space-y-3">
                                         <GlobalDropdown
-                                            label="Approved owner"
+                                            label="Property owner"
                                             value={ownerMode === 'other' ? '__other__' : ownerSelection}
                                             onChange={(value) => {
                                                 const nextValue = Array.isArray(value) ? value[0] : value
@@ -325,9 +361,19 @@ export default function ImportCenterPage() {
                                                     setOwnerSelection(nextValue)
                                                 }
                                             }}
-                                            options={approvedAgentOptions}
+                                            options={ownerOptions}
                                             appearance="admin-dark"
                                         />
+                                        {ownersLoading && <p className="text-xs text-white/45">Loading eligible agents…</p>}
+                                        {ownerLoadError && (
+                                            <div role="alert" className="rounded-lg border border-red-400/20 bg-red-400/[0.06] p-3 text-xs text-red-200">
+                                                <p>{ownerLoadError}</p>
+                                                <button type="button" onClick={() => void loadImportOwners()} className="mt-2 font-semibold underline underline-offset-2">Retry loading agents</button>
+                                            </div>
+                                        )}
+                                        {!ownersLoading && !ownerLoadError && importOwners.length === 0 && (
+                                            <p className="text-xs leading-5 text-white/45">No active approved or review-pending agents are available. An eligible agent is required to stage a property import.</p>
+                                        )}
                                         {ownerMode === 'other' && (
                                             <label className="block">
                                                 <span className="label">Custom owner name</span>
@@ -335,15 +381,15 @@ export default function ImportCenterPage() {
                                                     value={customOwnerName}
                                                     onChange={(e) => setCustomOwnerName(e.target.value)}
                                                     className="field"
-                                                    placeholder="Type the matching approved agent name"
+                                                    placeholder="Type the matching agent name"
                                                 />
-                                                <span className="mt-2 block text-[11px] leading-5 text-white/45">Use this only when the owner matches an existing approved agent record. If there is no match, choose one from the list instead.</span>
+                                                <span className="mt-2 block text-[11px] leading-5 text-white/45">Use this only when the owner matches an existing listed agent record. If there is no match, choose one from the list instead.</span>
                                             </label>
                                         )}
                                     </div>
                                 )}
                             </div>
-                            <div className="mt-8 flex justify-end"><button type="button" onClick={() => { setError(''); setStep('upload') }} className="button-primary">Continue to upload <span>→</span></button></div>
+                            <div className="mt-8 flex justify-end"><button type="button" onClick={() => { setError(''); setStep('upload') }} disabled={entity === 'PROPERTY' && (ownersLoading || Boolean(ownerLoadError) || importOwners.length === 0)} className="button-primary disabled:opacity-40">Continue to upload <span>→</span></button></div>
                         </>}
 
                         {step === 'upload' && <>

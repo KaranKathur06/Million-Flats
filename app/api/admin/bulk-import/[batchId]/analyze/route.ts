@@ -4,7 +4,10 @@ import { requireAdminSession } from '@/lib/adminAuth'
 import { analyzeImportBatch, ImportAnalysisConflictError } from '@/lib/imports/core'
 
 const bodySchema = z.object({
-  ownerAgentId: z.string().trim().min(1).nullable().optional(),
+  ownerAgentId: z.preprocess(
+    (value) => typeof value === 'string' && !value.trim() ? undefined : value,
+    z.string().trim().min(1).nullable().optional(),
+  ),
   recoveryMode: z.enum(['START', 'RECOVER', 'RETRY']).optional(),
 })
 

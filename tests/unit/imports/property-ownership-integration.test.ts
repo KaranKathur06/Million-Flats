@@ -24,25 +24,21 @@ import { propertyImportAdapter } from '@/lib/imports/adapters/property/adapter'
 import { prisma } from '@/lib/prisma'
 
 const mockedPrisma = prisma as any
-const tx = {
-  $executeRaw: jest.fn<(...args: any[]) => Promise<number>>(),
-  importRecord: { update: jest.fn<(...args: any[]) => Promise<any>>() },
-  importIssue: {
-    deleteMany: jest.fn<(...args: any[]) => Promise<any>>(),
-    createMany: jest.fn<(...args: any[]) => Promise<any>>(),
-  },
-}
+const analysisCheckpointCalls: Array<{ query: string; values: unknown[] }> = []
 
 describe('property import with ownership resolution', () => {
   beforeEach(() => {
     jest.clearAllMocks()
-    mockedPrisma.$queryRaw.mockResolvedValue([{ id: 'batch-1' }])
-    mockedPrisma.$transaction.mockImplementation((work: (transaction: typeof tx) => unknown) => work(tx))
+    analysisCheckpointCalls.length = 0
+    mockedPrisma.$queryRaw.mockImplementation((strings: TemplateStringsArray, ...values: unknown[]) => {
+      const query = strings.join('')
+      if (query.includes('import_analysis_record_checkpoint')) {
+        analysisCheckpointCalls.push({ query, values })
+        return Promise.resolve([{ ownershipMatched: true, recordMatched: true, progressUpdated: true }])
+      }
+      return Promise.resolve([{ id: 'batch-1' }])
+    })
     mockedPrisma.importBatch.updateMany.mockResolvedValue({ count: 1 })
-    tx.$executeRaw.mockResolvedValue(1)
-    tx.importRecord.update.mockResolvedValue({})
-    tx.importIssue.deleteMany.mockResolvedValue({ count: 0 })
-    tx.importIssue.createMany.mockResolvedValue({ count: 0 })
     mockedPrisma.importIssue.create.mockResolvedValue({ id: 'issue-1' })
   })
 
@@ -52,7 +48,12 @@ describe('property import with ownership resolution', () => {
     // Mock agent exists and is approved
     mockedPrisma.agent.findUnique.mockResolvedValue({
       id: agentId,
+      approved: true,
       status: 'APPROVED',
+      verificationStatus: 'APPROVED',
+      profileStatus: 'VERIFIED',
+      archivedAt: null,
+      user: { status: 'ACTIVE' },
     })
 
     // Mock service area - agent covers Mumbai/Andheri
@@ -63,6 +64,15 @@ describe('property import with ownership resolution', () => {
         city: 'Mumbai',
         locality: 'Andheri',
         createdAt: new Date(),
+        agent: {
+          id: agentId,
+          approved: true,
+          status: 'APPROVED',
+          verificationStatus: 'APPROVED',
+          profileStatus: 'VERIFIED',
+          archivedAt: null,
+          user: { status: 'ACTIVE' },
+        },
       },
     ])
 
@@ -101,18 +111,11 @@ describe('property import with ownership resolution', () => {
     ])
 
     // Execute analysis in synchronous mode for direct validation
-    await analyzeImportBatch({ batchId: 'batch-1', waitForCompletion: true })
+    const result = await analyzeImportBatch({ batchId: 'batch-1', waitForCompletion: true })
 
-    // Verify that the record was updated
-    expect(tx.importRecord.update).toHaveBeenCalled()
-    
-    // Check the actual call to see what was updated
-    const updateCall = ((tx.importRecord.update as jest.Mock).mock.calls[0] || []) as any
-    const updateData = updateCall[0]?.data as any
-    
-    // The record should be processed without errors
-    expect(updateData.status).toBeDefined()
-    expect(['READY', 'WARNING', 'ERROR']).toContain(updateData.status)
+    expect(result.total).toBe(1)
+    expect(analysisCheckpointCalls).toHaveLength(1)
+    expect(analysisCheckpointCalls[0].query).toContain('"canonical_payload"')
   })
 
   it('flags ownership resolution for manual review when confidence is low', async () => {
@@ -151,16 +154,23 @@ describe('property import with ownership resolution', () => {
       },
     ])
 
-    await analyzeImportBatch({ batchId: 'batch-1', waitForCompletion: true })
+    const result = await analyzeImportBatch({ batchId: 'batch-1', waitForCompletion: true })
 
-    // The record should still be analyzed but may have warnings about ownership
-    expect(tx.importRecord.update).toHaveBeenCalled()
+    expect(result.status).toBe('READY_FOR_REVIEW')
+    expect(result.errors).toBeGreaterThan(0)
+    expect(analysisCheckpointCalls).toHaveLength(1)
+    expect(analysisCheckpointCalls[0].values).toContain('ERROR')
   })
 
   it('fails analysis when agent is not approved and no auto-resolution available', async () => {
     mockedPrisma.agent.findUnique.mockResolvedValue({
       id: 'agent-456',
-      status: 'PENDING', // Not approved
+      approved: false,
+      status: 'REGISTERED',
+      verificationStatus: 'PENDING',
+      profileStatus: 'DRAFT',
+      archivedAt: null,
+      user: { status: 'ACTIVE' },
     })
 
     mockedPrisma.agentServiceArea.findMany.mockResolvedValue([])
@@ -194,12 +204,10 @@ describe('property import with ownership resolution', () => {
       },
     ])
 
-    await analyzeImportBatch({ batchId: 'batch-1', waitForCompletion: true })
+    const result = await analyzeImportBatch({ batchId: 'batch-1', waitForCompletion: true })
 
-    // The record should be marked as ERROR due to unapproved agent
-    const updateCall = ((tx.importRecord.update as jest.Mock).mock.calls[0] || []) as any
-    const updateData = updateCall[0]?.data as any
-    
-    expect(updateData.status).toBe('ERROR')
+    expect(result).toMatchObject({ status: 'READY_FOR_REVIEW', errors: 1 })
+    expect(analysisCheckpointCalls).toHaveLength(1)
+    expect(analysisCheckpointCalls[0].values).toContain('ERROR')
   })
 })

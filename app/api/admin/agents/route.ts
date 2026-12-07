@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAdminSession } from '@/lib/adminAuth'
+import { importOwnerAgentWhere } from '@/lib/agentImportEligibility'
 
 export async function GET(req: Request) {
   const auth = await requireAdminSession()
@@ -11,9 +12,21 @@ export async function GET(req: Request) {
   const url = new URL(req.url)
   const approvedOnly = url.searchParams.get('approved') === '1' || url.searchParams.get('approved') === 'true'
   const archivedOnly = url.searchParams.get('archived') === '1' || url.searchParams.get('archived') === 'true'
+  const includePending = url.searchParams.get('includePending') === '1' || url.searchParams.get('includePending') === 'true'
+
+  if (approvedOnly && includePending) {
+    return NextResponse.json(
+      { success: false, message: 'Choose either approved agents or import owners, not both.' },
+      { status: 400 },
+    )
+  }
 
   const agents = await (prisma as any).user.findMany({
-    where: approvedOnly ? {
+    where: includePending ? {
+      role: 'AGENT',
+      status: 'ACTIVE',
+      agent: { is: importOwnerAgentWhere },
+    } : approvedOnly ? {
       role: 'AGENT',
       agent: { is: { approved: true, archivedAt: archivedOnly ? { not: null } : null } },
     } : {
@@ -40,6 +53,9 @@ export async function GET(req: Request) {
           approved: true,
           archivedAt: true,
           profileCompletion: true,
+          status: true,
+          verificationStatus: true,
+          profileStatus: true,
           createdAt: true,
         },
       },
