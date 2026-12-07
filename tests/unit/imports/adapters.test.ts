@@ -17,10 +17,16 @@ describe('universal entity adapters', () => {
   })
 
   it('accepts human-formatted CSV headers with spaces', () => {
-    const normalized = developerImportAdapter.normalize({ raw: { 'Developer  Name': 'Shivalik Group', City: 'Ahmedabad', State: 'Gujarat', Country: 'India', 'Short Description': 'Green developments', 'Full Description': 'Detailed description', Website: 'https://shivalik.example', Email: 'INFO@SHIVALIK.EXAMPLE', Phone: '91 79 4020 0000', Address: 'Ahmedabad', 'Meta Title': 'Shivalik title', 'Meta Description': 'Shivalik description', 'Meta Keywords': 'shivalik, ahmedabad', 'Duplicate Check': 'Unique' }, sourcePath: null, mappings: [] })
-    const mapped = developerImportAdapter.mapCanonical({ raw: {}, normalized: normalized.normalized, mappings: [] })
+    const raw = { 'Developer  Name': 'Shivalik Group', City: 'Ahmedabad', State: 'Gujarat', Country: 'India', 'Short Description': 'Green developments', 'Full Description': 'Detailed description', Website: 'https://shivalik.example', 'Founded Year': '1998', Email: 'INFO@SHIVALIK.EXAMPLE', Phone: '91 79 4020 0000', Address: 'Ahmedabad', 'Meta Title': 'Shivalik title', 'Meta Description': 'Shivalik description', 'Meta Keywords': 'shivalik, ahmedabad', 'Duplicate Check': 'Unique' }
+    const mappings = developerImportAdapter.suggestMappings({ fields: Object.keys(raw) })
+    const normalized = developerImportAdapter.normalize({ raw, sourcePath: null, mappings })
+    const mapped = developerImportAdapter.mapCanonical({ raw: {}, normalized: normalized.normalized, mappings })
+    const validation = developerImportAdapter.validate({ canonical: mapped.canonical!, raw, normalized: normalized.normalized })
+
     expect(mapped.canonical).toMatchObject({ name: 'Shivalik Group', city: 'Ahmedabad', countryIso2: 'IN', countryCode: 'INDIA', headquarters: 'Ahmedabad, Gujarat, India', website: 'https://shivalik.example', description: 'Detailed description', email: 'info@shivalik.example', phone: '91 79 4020 0000', address: 'Ahmedabad', metaTitle: 'Shivalik title', metaDescription: 'Shivalik description', metaKeywords: 'shivalik, ahmedabad', sourceState: 'Gujarat', sourceDuplicateCheck: 'Unique' })
     expect(normalized.errors).toEqual([])
+    expect(validation).toMatchObject({ ready: true, errors: [] })
+    expect(mappings).toHaveLength(Object.keys(raw).length)
   })
 
   it('rejects invalid Developer fields during analysis instead of silently coercing them', () => {
@@ -65,6 +71,34 @@ describe('universal entity adapters', () => {
     expect(relations).toMatchObject({
       ready: false,
       errors: [expect.stringContaining('Country code "IN" is missing from country master data.')],
+    })
+  })
+
+  it('does not infer a different country when the explicit country value is unsupported', () => {
+    const normalized = developerImportAdapter.normalize({
+      raw: { 'Developer Name': 'Example Homes', Country: 'United States', City: 'Ahmedabad' },
+      sourcePath: null,
+      mappings: [],
+    })
+
+    expect(normalized.errors).toContain('Country "United States" is not supported. Use India (IN) or United Arab Emirates (AE).')
+    expect(normalized.normalized).toMatchObject({ countryIso2: null, countryCode: undefined })
+  })
+
+  it('blocks a Developer row when its slug belongs to a different database record', async () => {
+    const relations = await developerImportAdapter.resolveRelations({
+      canonical: { name: 'New Company', slug: 'existing-company' },
+      raw: {},
+      db: {
+        developer: {
+          findMany: async () => [{ id: 'existing-1', name: 'Existing Company', slug: 'existing-company' }],
+        },
+      },
+    })
+
+    expect(relations).toMatchObject({
+      ready: false,
+      errors: ['Slug "existing-company" already belongs to developer "Existing Company".'],
     })
   })
 

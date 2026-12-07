@@ -203,11 +203,19 @@ export const developerImportAdapter: ImportAdapter<CanonicalDeveloper> = {
   },
   mapCanonical(input: { raw: unknown; normalized: unknown; mappings: MappingSuggestion[] }): CanonicalPayloadResult<CanonicalDeveloper> {
     const value = (input.normalized || {}) as Record<string, unknown>
+    const countryIso2 = text(value.countryIso2)?.toUpperCase() || null
+    const countryCode = value.countryCode === 'INDIA' || value.countryCode === 'UAE'
+      ? value.countryCode
+      : countryIso2 === 'IN'
+        ? 'INDIA'
+        : countryIso2 === 'AE'
+          ? 'UAE'
+          : undefined
     const canonical: CanonicalDeveloper = {
       name: text(value.name) || '',
       slug: text(value.slug),
-      countryCode: value.countryCode === 'INDIA' || value.countryCode === 'UAE' ? value.countryCode : undefined,
-      countryIso2: text(value.countryIso2),
+      countryCode,
+      countryIso2,
       city: text(value.city),
       headquarters: text(value.headquarters),
       website: text(value.website),
