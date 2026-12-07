@@ -19,7 +19,87 @@ describe('universal entity adapters', () => {
   it('accepts human-formatted CSV headers with spaces', () => {
     const normalized = developerImportAdapter.normalize({ raw: { 'Developer  Name': 'Shivalik Group', City: 'Ahmedabad', State: 'Gujarat', Country: 'India', 'Short Description': 'Green developments', 'Full Description': 'Detailed description', Website: 'https://shivalik.example', Email: 'INFO@SHIVALIK.EXAMPLE', Phone: '91 79 4020 0000', Address: 'Ahmedabad', 'Meta Title': 'Shivalik title', 'Meta Description': 'Shivalik description', 'Meta Keywords': 'shivalik, ahmedabad', 'Duplicate Check': 'Unique' }, sourcePath: null, mappings: [] })
     const mapped = developerImportAdapter.mapCanonical({ raw: {}, normalized: normalized.normalized, mappings: [] })
-    expect(mapped.canonical).toMatchObject({ name: 'Shivalik Group', city: 'Ahmedabad', countryIso2: 'IN', website: 'https://shivalik.example', description: 'Detailed description', email: 'info@shivalik.example', phone: '91 79 4020 0000', address: 'Ahmedabad', metaTitle: 'Shivalik title', metaDescription: 'Shivalik description', metaKeywords: 'shivalik, ahmedabad', sourceState: 'Gujarat', sourceDuplicateCheck: 'Unique' })
+    expect(mapped.canonical).toMatchObject({ name: 'Shivalik Group', city: 'Ahmedabad', countryIso2: 'IN', countryCode: 'INDIA', headquarters: 'Ahmedabad, Gujarat, India', website: 'https://shivalik.example', description: 'Detailed description', email: 'info@shivalik.example', phone: '91 79 4020 0000', address: 'Ahmedabad', metaTitle: 'Shivalik title', metaDescription: 'Shivalik description', metaKeywords: 'shivalik, ahmedabad', sourceState: 'Gujarat', sourceDuplicateCheck: 'Unique' })
+    expect(normalized.errors).toEqual([])
+  })
+
+  it('rejects invalid Developer fields during analysis instead of silently coercing them', () => {
+    const normalized = developerImportAdapter.normalize({
+      raw: {
+        'Developer Name': 'Example Homes',
+        Country: 'India',
+        'Founded Year': 'Established sometime',
+        Email: 'not-an-email',
+        Website: 'javascript:alert(1)',
+        Featured: 'sometimes',
+        Status: 'PUBLISHED',
+      },
+      sourcePath: null,
+      mappings: [],
+    })
+    const mapped = developerImportAdapter.mapCanonical({ raw: {}, normalized: normalized.normalized, mappings: [] })
+    const validation = developerImportAdapter.validate({
+      canonical: mapped.canonical!,
+      raw: {},
+      normalized: normalized.normalized,
+    })
+
+    expect(normalized.errors).toEqual(expect.arrayContaining([
+      'Founded year must be a whole number.',
+      'Featured must be true/false, yes/no, or 1/0.',
+      'Status must be ACTIVE or INACTIVE.',
+    ]))
+    expect(validation.errors).toEqual(expect.arrayContaining([
+      'Email must be a valid address of 300 characters or fewer.',
+      'Website must be a valid http or https URL.',
+    ]))
+  })
+
+  it('blocks a Developer row when its country is missing from country master data', async () => {
+    const relations = await developerImportAdapter.resolveRelations({
+      canonical: { name: 'Example Homes', countryIso2: 'IN' },
+      raw: {},
+      db: { country: { findUnique: async () => null } },
+    })
+
+    expect(relations).toMatchObject({
+      ready: false,
+      errors: [expect.stringContaining('Country code "IN" is missing from country master data.')],
+    })
+  })
+
+  it('persists all supported Developer fields without passing null to the country enum', async () => {
+    let createdData: Record<string, unknown> | null = null
+    const db = {
+      developer: {
+        findFirst: async () => null,
+        create: async ({ data }: { data: Record<string, unknown> }) => {
+          createdData = data
+          return { id: 'developer-1', slug: data.slug }
+        },
+      },
+    }
+
+    await developerImportAdapter.commit({
+      canonical: {
+        name: 'Example Homes',
+        slug: 'example-homes',
+        headquarters: 'Ahmedabad, Gujarat, India',
+        featuredRank: 4,
+        countryIso2: null,
+      },
+      operation: 'CREATE',
+      sourceRecordId: 'row-1',
+      db,
+    })
+
+    expect(createdData).toMatchObject({
+      name: 'Example Homes',
+      slug: 'example-homes',
+      headquarters: 'Ahmedabad, Gujarat, India',
+      featuredRank: 4,
+    })
+    expect(createdData).not.toHaveProperty('countryCode')
   })
 
   it('normalizes project prices and requires a developer relation', async () => {

@@ -1,4 +1,5 @@
 import { prisma } from '@/lib/prisma'
+import { Prisma } from '@prisma/client'
 import { invalidateAfterMappingChange, invalidateAfterOwnershipChange } from './state-machine'
 
 export async function invalidateImportBatch(input: { batchId: string; change: 'mapping' | 'ownership' }) {
@@ -20,6 +21,11 @@ export async function invalidateImportBatch(input: { batchId: string; change: 'm
         normalizedPayload: null,
         canonicalPayload: null,
         overallConfidence: null,
+        commitAction: null,
+        commitFailureReason: null,
+        targetEntityType: null,
+        targetEntityId: null,
+        manualPropertyId: null,
       },
     })
     const updatedBatch = await tx.importBatch.update({
@@ -27,6 +33,7 @@ export async function invalidateImportBatch(input: { batchId: string; change: 'm
       data: {
         status: nextStatus,
         mappingVersion: input.change === 'mapping' ? batch.mappingVersion + 1 : batch.mappingVersion,
+        failureSummary: Prisma.DbNull,
       },
     })
     return { batch: updatedBatch, resetRecords: records.count }

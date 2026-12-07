@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals'
+import { Prisma } from '@prisma/client'
 
 jest.mock('@/lib/prisma', () => ({
   prisma: { $transaction: jest.fn() },
@@ -30,10 +31,18 @@ describe('import batch invalidation', () => {
       resetRecords: 4,
     })
     expect(tx.importRecord.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      data: expect.objectContaining({ status: 'DISCOVERED', normalizedPayload: null, canonicalPayload: null }),
+      data: expect.objectContaining({
+        status: 'DISCOVERED',
+        normalizedPayload: null,
+        canonicalPayload: null,
+        commitAction: null,
+        commitFailureReason: null,
+        targetEntityId: null,
+        manualPropertyId: null,
+      }),
     }))
     expect(tx.importBatch.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: { status: 'READY_FOR_REVIEW', mappingVersion: 3 },
+      data: { status: 'READY_FOR_REVIEW', mappingVersion: 3, failureSummary: Prisma.DbNull },
     }))
   })
 
@@ -53,7 +62,7 @@ describe('import batch invalidation', () => {
       resetRecords: 2,
     })
     expect(tx.importBatch.update).toHaveBeenCalledWith(expect.objectContaining({
-      data: { status: 'VALIDATING', mappingVersion: 3 },
+      data: { status: 'VALIDATING', mappingVersion: 3, failureSummary: Prisma.DbNull },
     }))
   })
 })

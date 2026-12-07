@@ -231,6 +231,9 @@ export default function ImportBatchDetailPage() {
         ? batch.failureSummary as { stage?: unknown; message?: unknown }
         : null
     const hasAnalysisFailure = failureSummary?.stage === 'ANALYSIS'
+    const canReanalyzeCommitFailure =
+        failureSummary?.stage === 'COMMIT' &&
+        ['FAILED', 'PARTIALLY_COMMITTED'].includes(batch.status)
     const canCommit = !hasAnalysisFailure && (batch.status === 'READY_TO_COMMIT' || batch.status === 'READY_FOR_REVIEW')
     const legacyCommitErrorsCanRetry =
         !hasAnalysisFailure &&
@@ -286,9 +289,9 @@ export default function ImportBatchDetailPage() {
                 </div>
                 <div className="flex flex-wrap gap-2">
                     <button type="button" onClick={() => void loadBatch()} className="rounded-lg border border-white/10 px-3 py-2 text-xs text-white/60 hover:bg-white/[0.06]">Refresh</button>
-                    {batch.status === 'READY_FOR_REVIEW' && (
+                    {(batch.status === 'READY_FOR_REVIEW' || canReanalyzeCommitFailure) && (
                         <button type="button" onClick={() => void resetAnalysis()} disabled={resetting || committing || cancelling} className="rounded-lg border border-sky-400/20 px-3 py-2 text-xs text-sky-300 disabled:cursor-not-allowed disabled:opacity-40">
-                            {resetting ? 'Resetting...' : 'Reset analysis'}
+                            {resetting ? 'Re-analyzing...' : canReanalyzeCommitFailure ? 'Re-analyze failed rows' : 'Reset analysis'}
                         </button>
                     )}
                     {batch.status === 'ANALYZING' && analysisProgress?.analysisRecoverable && (
