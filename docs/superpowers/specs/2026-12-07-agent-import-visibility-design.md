@@ -27,18 +27,22 @@ The public `/agents` directory applies separate eligibility rules: the agent pro
 
 ### Agent owner API
 
-Keep the current `/api/admin/agents?approved=1` behavior for existing callers. Add an explicit import-owner query mode that returns only active, unarchived agent accounts and includes:
+Keep the current `/api/admin/agents?approved=1` behavior unchanged. Add `/api/admin/agents?includePending=1` for the Import Center. It returns the existing user and agent fields plus `agent.status`, `agent.verificationStatus`, and `agent.approved`.
 
-- Agents currently accepted by the existing import approval validator.
-- Non-rejected, non-flagged onboarding agents whose verification state is `PENDING`, `SUBMITTED`, or `UNDER_REVIEW`.
+The new mode is restricted to users with `role: AGENT` and `status: ACTIVE`, with a related agent where `archivedAt` is null and `profileStatus` is not `SUSPENDED`. Include either:
 
-The response includes the agent's approval and verification status so the client can label each option. The query remains admin-authenticated and reads from the existing Prisma datasource.
+- Fully approved agents: `approved: true`, `status: APPROVED`, `verificationStatus: APPROVED`, and `profileStatus` is `VERIFIED` or `LIVE`.
+- Not-approved agents whose `verificationStatus` is `PENDING`, `SUBMITTED`, or `UNDER_REVIEW`, whose `status` is neither `REJECTED` nor `SUSPENDED`.
+
+This excludes flagged and rejected verification records, suspended agents, archived agents, and inactive users. `includePending` recognizes `1` and `true`; it does not change the default or `approved=1` queries. The route remains admin-authenticated and reads the existing Prisma datasource. An authorization failure keeps the existing `requireAdminSession` response and status. Query failures remain visible as server errors; they must not be converted to an empty successful list.
+
+Use the same canonical approved-agent predicate for owner-list filtering, ownership auto-resolution, and explicit owner validation. This tightens the legacy predicate, which currently treats several onboarding statuses as approved and does not check the `approved`, `verificationStatus`, `profileStatus`, archive, or user-active fields. Admin suspension updates `profileStatus` independently; that state must also be rejected even if older approval fields remain set.
 
 ### Bulk-import client and state flow
 
-The Import Center uses the import-owner query mode and labels pending entries distinctly from approved entries. Selecting an eligible pending owner allows the source file to be staged. It does not change validation rules or mark the owner approved.
+The Import Center uses the import-owner query mode and labels pending entries distinctly from approved entries. The owner control is labelled “Property owner,” not “Approved owner,” and its empty-state and custom-name errors refer to an eligible agent. Selecting an eligible pending owner allows the source file to be staged. It does not change validation rules or mark the owner approved.
 
-During analysis, the existing property adapter validates the owner against persisted agent state. A pending owner leaves affected records in an error state with an actionable reason; no record becomes commit-ready. Once an administrator approves the agent, the admin uses the existing reset/re-analyze flow. The selected owner is already persisted with the batch and is retained when analysis is reset. Commit repeats relation validation, protecting against an approval being revoked after analysis.
+During analysis, the property adapter validates the owner against persisted agent state using the canonical approved-agent predicate. A pending owner leaves each affected property record with a clear analysis error identifying that the owner is not approved; the batch reaches `READY_FOR_REVIEW`, not `READY_TO_COMMIT`, and no affected record is commit-ready. The detailed batch page offers its existing “Reset analysis” action in `READY_FOR_REVIEW`; that action invalidates and reruns analysis. The batch's persisted `analysisOwnerAgentId` is retained across this reset. Once an administrator approves the agent, resetting and re-running analysis validates the same owner against current database state. Commit repeats the same predicate, protecting against approval being revoked, the account becoming inactive, or the agent being suspended after analysis. If the owner remains pending, the record stays in error and cannot commit.
 
 ### Registration feedback
 
@@ -51,16 +55,17 @@ Do not broaden the public `/agents` directory to include pending agents. The scr
 ## Error handling and security
 
 - API authorization remains unchanged; only authenticated admins can retrieve import owners or stage imports.
-- The client submits an agent ID, not an asserted status. Analysis and commit must derive approval from the database, never from client-provided status.
+- The client submits an agent ID, not an asserted status. Analysis and commit derive approval from the database, never from client-provided status. If the selected agent becomes archived, inactive, suspended, rejected, flagged, or otherwise unapproved between selection and analysis, the ownership validation fails closed with a per-record analysis issue. If eligibility changes after analysis, commit's relation validation fails closed and reports the affected record as a commit failure.
 - Rejected, flagged, suspended, archived, and inactive agents are excluded from pending owner options.
-- Existing import validation errors remain visible in batch review; failed ownership checks cannot be converted into a success response.
+- Existing import validation errors remain visible in batch review; failed ownership checks cannot be converted into a success response. The API does not disguise a database query failure as an empty owner list.
 - A duplicate registration response must not expose account details beyond confirming that the email is already registered as an agent.
 
 ## Testing
 
-- API tests verify import-owner mode includes active pending and eligible approved agents, excludes archived/inactive/rejected/flagged agents, and leaves the existing `approved=1` response behavior unchanged.
-- Import tests verify pending owners can be staged/selected but remain blocked by persisted ownership validation during analysis and commit; approval followed by re-analysis uses the batch's persisted owner.
+- API tests verify import-owner mode includes active pending and eligible approved agents, excludes archived/inactive/suspended/rejected/flagged agents, and leaves the existing `approved=1` response behavior unchanged.
+- Import tests verify the shared approval predicate rejects onboarding, suspended, archived, inactive, rejected, and flagged agent states, and accepts a fully approved active agent. Verify pending owners can be staged/selected but remain blocked during analysis and commit; approval followed by reset/re-analysis uses the batch's persisted owner. Include the per-record error and `READY_FOR_REVIEW` state.
 - Registration tests verify the existing related-agent case returns sign-in/password-reset guidance and does not create or update an account.
+- No public-directory code is changed; preserve its existing `LIVE` profile, `ACTIVE` user, and email-verified filters. Verify those filters remain untouched in the change review rather than adding a test for unchanged code.
 - Run the focused Jest tests and the repository TypeScript check.
 
 ## Acceptance criteria
