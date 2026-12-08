@@ -55,10 +55,35 @@ function StepCheck({ done }: { done: boolean }) {
   )
 }
 
+function handleTableScrollKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+  const { currentTarget, key } = event
+  const scrollDistance = key === 'ArrowLeft'
+    ? -40
+    : key === 'ArrowRight'
+      ? 40
+      : key === 'PageUp'
+        ? -currentTarget.clientWidth * 0.8
+        : key === 'PageDown'
+          ? currentTarget.clientWidth * 0.8
+          : 0
+
+  if (!scrollDistance) return
+
+  const nextScrollLeft = Math.max(
+    0,
+    Math.min(currentTarget.scrollLeft + scrollDistance, currentTarget.scrollWidth - currentTarget.clientWidth)
+  )
+
+  if (nextScrollLeft === currentTarget.scrollLeft) return
+
+  event.preventDefault()
+  currentTarget.scrollTo({ left: nextScrollLeft, behavior: 'auto' })
+}
+
 /* ─── Stat Card ──────────────────────────────────────── */
 function StatCard({ label, value, icon, locked }: { label: string; value: string | number; icon: React.ReactNode; locked?: boolean }) {
   return (
-    <div className={`relative rounded-2xl border p-5 bg-white transition-all ${locked ? 'border-gray-100 opacity-75' : 'border-gray-200 hover:shadow-sm hover:border-gray-300'}`}>
+    <div className={`relative min-w-0 rounded-2xl border p-3 sm:p-5 bg-white transition-all ${locked ? 'border-gray-100 opacity-75' : 'border-gray-200 hover:shadow-sm hover:border-gray-300'}`}>
       <div className="flex items-start justify-between gap-3">
         <div className={`w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0 ${locked ? 'bg-gray-100 text-gray-400' : 'bg-[#1e3a5f]/10 text-[#1e3a5f]'}`}>
           {locked ? (
@@ -76,7 +101,7 @@ function StatCard({ label, value, icon, locked }: { label: string; value: string
       <p className={`mt-3 text-2xl font-bold ${locked ? 'text-gray-300' : 'text-[#1e3a5f]'}`}>
         {locked ? '—' : value}
       </p>
-      <p className="text-xs text-gray-500 mt-0.5">{label}</p>
+      <p className="text-xs text-gray-500 mt-0.5 [overflow-wrap:anywhere]">{label}</p>
       {locked && (
         <div className="mt-2">
           <Link href="/agent/verification" className="text-xs text-[#1e3a5f] font-semibold hover:underline">
@@ -211,7 +236,7 @@ export default function AgentDashboardClient({
   }
 
   return (
-    <div className="min-h-screen bg-[#f8fafc]">
+    <div className="min-h-screen w-full min-w-0 bg-[#f8fafc]">
       {/* ─── HEADER ─── */}
       <div className="relative bg-gradient-to-br from-[#1e3a5f] via-[#1e3a5f] to-[#0c2340] overflow-hidden">
         <div className="absolute inset-0 opacity-10">
@@ -221,7 +246,7 @@ export default function AgentDashboardClient({
         <div className="relative max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
             {/* Agent info */}
-            <div className="flex items-center gap-4">
+            <div className="flex min-w-0 items-center gap-4">
               <div className="relative flex-shrink-0">
                 <div className="w-14 h-14 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center backdrop-blur-sm">
                   {profileImageUrl ? (
@@ -235,18 +260,18 @@ export default function AgentDashboardClient({
                   isLive ? 'bg-emerald-400' : isSubmitted ? 'bg-amber-400' : 'bg-gray-400'
                 }`} />
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="text-blue-300 text-xs font-semibold uppercase tracking-wider">Agent Portal</p>
-                <h1 className="text-2xl md:text-3xl font-bold text-white mt-0.5">{agentName || 'Agent'}</h1>
+                <h1 className="mt-0.5 break-words text-2xl font-bold text-white md:text-3xl [overflow-wrap:anywhere]">{agentName || 'Agent'}</h1>
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
                   <ProfileStatusBadge status={profileStatus} />
                   {license && (
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-blue-200 border border-white/20">
+                    <span className="max-w-full break-words px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-blue-200 border border-white/20 [overflow-wrap:anywhere]">
                       {license}
                     </span>
                   )}
                   {company && (
-                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-blue-200 border border-white/20">
+                    <span className="max-w-full break-words px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-blue-200 border border-white/20 [overflow-wrap:anywhere]">
                       {company}
                     </span>
                   )}
@@ -256,14 +281,14 @@ export default function AgentDashboardClient({
 
             {/* Action buttons */}
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-              <Link href={publicProfileHref} className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-white/10 border border-white/20 text-white text-sm font-semibold hover:bg-white/20 transition-colors backdrop-blur-sm">
+              <Link href={publicProfileHref} className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-4 text-sm font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/20 sm:w-auto">
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
                 </svg>
                 Public Profile
               </Link>
-              <Link href="/agent/profile" className="inline-flex items-center justify-center gap-2 h-10 px-5 rounded-xl bg-white text-[#1e3a5f] text-sm font-semibold hover:bg-gray-100 transition-colors">
+              <Link href="/agent/profile" className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-white px-5 text-sm font-semibold text-[#1e3a5f] transition-colors hover:bg-gray-100 sm:w-auto">
                 <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                 </svg>
@@ -274,10 +299,10 @@ export default function AgentDashboardClient({
         </div>
       </div>
 
-      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <div className="mx-auto w-full min-w-0 max-w-[1400px] px-4 py-8 sm:px-6 lg:px-8">
         {/* ─── SETUP PROGRESS CARD (only if not live) ─── */}
         {!isLive && (
-          <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+          <div className="mb-6 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="flex-1">
                 <div className="flex items-center gap-2 mb-1">
@@ -321,7 +346,7 @@ export default function AgentDashboardClient({
         )}
 
         {/* ─── STATS GRID ─── */}
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-4 mb-6">
+        <div className="mb-6 grid min-w-0 grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
           <StatCard
             label="Total Listings"
             value={stats.totalListings}
@@ -403,13 +428,13 @@ export default function AgentDashboardClient({
         )}
 
         {/* ─── MAIN CONTENT GRID ─── */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-3">
           {/* Left 2/3: Listings + Leads */}
-          <div className="lg:col-span-2 space-y-6">
+          <div className="min-w-0 space-y-6 lg:col-span-2">
             {/* Draft Listings */}
             <ModuleLock status={agentStatus} moduleName="Listings" isLocked={!access.properties}>
               {draftListings.length > 0 && (
-                <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+                <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
                   <div className="flex items-start justify-between gap-6 mb-5">
                     <div>
                       <h2 className="text-base font-bold text-[#1e3a5f]">Draft Listings</h2>
@@ -484,7 +509,7 @@ export default function AgentDashboardClient({
 
             {/* Published Listings */}
             <ModuleLock status={agentStatus} moduleName="Listings" isLocked={!access.properties}>
-              <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+              <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
                 <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
                   <div>
                     <h2 className="text-base font-bold text-[#1e3a5f]">My Listings</h2>
@@ -564,8 +589,8 @@ export default function AgentDashboardClient({
                     })}
                   </div>
                 ) : (
-                  <div className="overflow-hidden rounded-xl border border-gray-200">
-                    <table className="w-full text-sm">
+                  <div role="region" aria-label="My listings table" tabIndex={0} onKeyDown={handleTableScrollKeyDown} className="overflow-x-auto rounded-xl border border-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
+                    <table className="w-full min-w-[36rem] text-sm">
                       <thead className="bg-gray-50">
                         <tr>
                           <th className="text-left font-semibold text-gray-600 px-4 py-3 text-xs">Listing</th>
@@ -578,8 +603,8 @@ export default function AgentDashboardClient({
                         {listings.map((l) => (
                           <tr key={l.id} className="border-t border-gray-100 hover:bg-gray-50/50 transition-colors">
                             <td className="px-4 py-3">
-                              <p className="font-semibold text-[#1e3a5f] text-sm">{l.title}</p>
-                              <p className="text-xs text-gray-500 mt-0.5">{l.location}</p>
+                              <p className="font-semibold text-[#1e3a5f] text-sm [overflow-wrap:anywhere]">{l.title}</p>
+                              <p className="mt-0.5 text-xs text-gray-500 [overflow-wrap:anywhere]">{l.location}</p>
                             </td>
                             <td className="px-4 py-3">
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
@@ -604,7 +629,7 @@ export default function AgentDashboardClient({
 
             {/* Leads */}
             <ModuleLock status={agentStatus} moduleName="Leads Tracking" isLocked={!access.leads}>
-              <div className="bg-white rounded-2xl border border-gray-200 p-6 shadow-sm">
+              <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm sm:p-6">
                 <div className="flex items-start justify-between gap-4 mb-5">
                   <div>
                     <h2 className="text-base font-bold text-[#1e3a5f]">Recent Leads</h2>
@@ -617,8 +642,8 @@ export default function AgentDashboardClient({
                     <p className="text-sm text-gray-500">No recent enquiries yet.</p>
                   </div>
                 ) : (
-                  <div className="overflow-hidden rounded-xl border border-gray-200">
-                    <table className="w-full text-sm">
+                  <div role="region" aria-label="Recent leads table" tabIndex={0} onKeyDown={handleTableScrollKeyDown} className="overflow-x-auto rounded-xl border border-gray-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600">
+                    <table className="w-full min-w-[32rem] text-sm">
                       <thead className="bg-gray-50">
                         <tr>
                           <th className="text-left font-semibold text-gray-600 px-4 py-3 text-xs">Property</th>
@@ -629,7 +654,7 @@ export default function AgentDashboardClient({
                       <tbody>
                         {leads.map((l) => (
                           <tr key={l.id} className="border-t border-gray-100">
-                            <td className="px-4 py-3 font-semibold text-[#1e3a5f] text-sm">{l.propertyTitle}</td>
+                            <td className="px-4 py-3 font-semibold text-[#1e3a5f] text-sm [overflow-wrap:anywhere]">{l.propertyTitle}</td>
                             <td className="px-4 py-3 text-gray-600 text-xs">{l.contactMethod}</td>
                             <td className="px-4 py-3 text-right text-gray-500 text-xs">{l.createdAtLabel}</td>
                           </tr>
@@ -643,7 +668,7 @@ export default function AgentDashboardClient({
           </div>
 
           {/* Right 1/3: Sidebar */}
-          <div className="space-y-5">
+          <div className="min-w-0 space-y-5">
             {/* Profile Completion */}
             <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
               <div className="flex items-center justify-between gap-3 mb-3">
