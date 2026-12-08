@@ -25,13 +25,13 @@ Keep the current dashboard sections, navigation, and desktop grid. Apply scoped 
 
 ## Accessibility and behavior
 
-Retain semantic tables and existing controls. Give the scroll regions `role="region"`, `aria-label="My listings table"` or `aria-label="Recent leads table"`, `tabIndex={0}`, and a visible `focus-visible` outline. Verify keyboard users can focus and horizontally scroll both regions using standard browser keyboard scrolling; add the smallest scoped keyboard handling needed if a target browser does not scroll a focused region natively. Verify touch users can also scroll them. No columns or actions may become inaccessible. Preserve existing labels and navigation. The page itself should not gain horizontal overflow as a side effect of the contained table regions.
+Retain semantic tables and existing controls. Give the scroll regions `role="region"`, `aria-label="My listings table"` or `aria-label="Recent leads table"`, `tabIndex={0}`, and a visible `focus-visible` outline. On current stable desktop Chrome/Edge, Firefox, and Safari, verify keyboard users can focus and horizontally scroll both regions with Left/Right Arrow and PageUp/PageDown keys; add the smallest scoped keyboard handling needed if a target browser does not scroll a focused region natively. Verify touch scrolling on current stable Chrome for Android and Safari for iOS. No columns or actions may become inaccessible. Preserve existing labels and navigation. The page itself should not gain horizontal overflow as a side effect of the contained table regions.
 
 ## Validation
 
-- Check the dashboard at narrow mobile (320px and 375px), tablet (768px), and desktop (1440px) widths. Confirm the actions stack below 640px and card padding returns to the existing size at/above 640px.
+- Check the dashboard at narrow mobile (320px and 375px), the breakpoint itself (640px), tablet (768px), and desktop (1440px) widths. Confirm the actions stack below 640px and card padding returns to the existing size at/above 640px.
 - Confirm that the document does not horizontally overflow, cards remain within the viewport, and all table columns can be reached within their own scroll region.
-- Confirm each table region exposes its role and accessible name, is keyboard focusable, displays a focus indicator, and can be horizontally scrolled with the keyboard in target browsers.
+- Confirm each table region exposes its role and accessible name, is keyboard focusable, displays a focus indicator, and can be horizontally scrolled with Left/Right Arrow and PageUp/PageDown in the specified desktop browsers.
 - Confirm the desktop layout and dashboard actions are unchanged.
 - Run the repository's focused lint/type validation for the changed component.
 
