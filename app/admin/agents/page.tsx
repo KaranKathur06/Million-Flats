@@ -153,7 +153,7 @@ export default async function AdminAgentsPage({
   }
 
   return (
-    <div className="mx-auto max-w-[1500px] space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-[1500px] space-y-6">
       {/* Page header */}
       <div className="flex items-start justify-between gap-4">
         <div>
@@ -223,7 +223,7 @@ export default async function AdminAgentsPage({
       </div>
 
       {/* Table */}
-      <div className="rounded-2xl border border-white/[0.06] bg-white/[0.02] p-5">
+      <div className="w-full min-w-0 rounded-2xl border border-white/[0.06] bg-white/[0.02] p-4 sm:p-5">
         <AdminAgentsTableClient items={filtered} currentRole={role} />
       </div>
     </div>

@@ -63,6 +63,31 @@ function getStatusBadge(status: string) {
   }
 }
 
+function handleTableScrollKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+  const { currentTarget, key } = event
+  const scrollDistance = key === 'ArrowLeft'
+    ? -40
+    : key === 'ArrowRight'
+      ? 40
+      : key === 'PageUp'
+        ? -currentTarget.clientWidth * 0.8
+        : key === 'PageDown'
+          ? currentTarget.clientWidth * 0.8
+          : 0
+
+  if (!scrollDistance) return
+
+  const nextScrollLeft = Math.max(
+    0,
+    Math.min(currentTarget.scrollLeft + scrollDistance, currentTarget.scrollWidth - currentTarget.clientWidth)
+  )
+
+  if (nextScrollLeft === currentTarget.scrollLeft) return
+
+  event.preventDefault()
+  currentTarget.scrollTo({ left: nextScrollLeft, behavior: 'auto' })
+}
+
 async function requestAction(url: string, method: 'POST' | 'DELETE', body?: unknown) {
   const res = await fetch(url, {
     method,
@@ -130,7 +155,7 @@ export default function AdminAgentsTableClient({
   }
 
   return (
-    <div>
+    <div className="w-full min-w-0">
       {error ? <p className="mb-4 text-sm font-semibold text-red-300">{error}</p> : null}
       <GlobalPermanentDeleteDialog
         open={Boolean(deleteTarget)}
@@ -167,22 +192,22 @@ export default function AdminAgentsTableClient({
       />
 
       {/* Mobile cards */}
-      <div className="md:hidden space-y-3">
+      <div className="min-w-0 space-y-3 lg:hidden">
         {items.map((it) => {
           const isBusy = busyId === it.agentId
           const vs = it.verificationStatus.toUpperCase() || 'PENDING'
           const risk = getRiskBadge(it.riskScore)
 
           return (
-            <div key={it.agentId || it.userId} className="rounded-2xl border border-white/10 bg-[#0f1a2e] p-4">
+            <div key={it.agentId || it.userId} className="min-w-0 rounded-2xl border border-white/10 bg-[#0f1a2e] p-4">
               <div className="flex items-start justify-between gap-3">
-                <div>
-                  <div className="text-white font-semibold">{it.name}</div>
-                  <div className="text-xs text-white/70 break-all">{it.email}</div>
+                <div className="min-w-0 flex-1">
+                  <div className="break-words font-semibold text-white [overflow-wrap:anywhere]">{it.name}</div>
+                  <div className="break-all text-xs text-white/70">{it.email}</div>
                   {it.phone && <div className="mt-1 text-xs text-white/45">{it.phone}</div>}
                 </div>
-                <div className="flex flex-col items-end gap-2">
-                  <span className={`rounded-full border px-3 py-1 text-[10px] font-bold uppercase ${getStatusBadge(vs)}`}>
+                <div className="flex shrink-0 flex-col items-end gap-2">
+                  <span className={`rounded-full border px-3 py-1 text-center text-[10px] font-bold uppercase ${getStatusBadge(vs)}`}>
                     {vs.replace('_', ' ')}
                   </span>
                   <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${risk.cls}`}>
@@ -192,9 +217,9 @@ export default function AdminAgentsTableClient({
               </div>
 
               <div className="mt-3 grid grid-cols-3 gap-3 text-xs text-white/80">
-                <div>
+                <div className="min-w-0">
                   <div className="text-white/50">Company</div>
-                  <div className="font-semibold text-white/90 truncate">{it.company || '—'}</div>
+                  <div className="break-words font-semibold text-white/90 [overflow-wrap:anywhere]">{it.company || '—'}</div>
                 </div>
                 <div>
                   <div className="text-white/50">Documents</div>
@@ -224,6 +249,10 @@ export default function AdminAgentsTableClient({
                     {it.subscriptionDaysRemaining === null ? '—' : it.subscriptionDaysRemaining === 0 ? 'Expired' : it.subscriptionDaysRemaining}
                   </div>
                 </div>
+                <div className="min-w-0">
+                  <div className="text-white/45">Submitted</div>
+                  <div className="mt-1 break-words font-medium text-white/80 [overflow-wrap:anywhere]">{it.createdAt || '—'}</div>
+                </div>
                 <div>
                   <div className="text-white/45">Referral</div>
                   <div className="mt-1 break-words font-medium text-white/80">{it.referralDetails || it.referralSource || '—'}</div>
@@ -242,7 +271,7 @@ export default function AdminAgentsTableClient({
                 {it.agentId && (
                   <Link
                     href={`/admin/agents/${it.agentId}`}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400/90 to-amber-500/90 px-4 text-xs font-bold text-[#0b1220] shadow-md shadow-amber-500/20 hover:shadow-lg hover:from-amber-300 hover:to-amber-400 transition-all duration-200"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400/90 to-amber-500/90 px-4 text-xs font-bold text-[#0b1220] shadow-md shadow-amber-500/20 transition-all duration-200 hover:shadow-lg hover:from-amber-300 hover:to-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
                   >
                     <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -256,7 +285,7 @@ export default function AdminAgentsTableClient({
                     type="button"
                     disabled={isBusy}
                     onClick={() => runAgentAction(it, it.isArchived ? 'restore' : 'archive')}
-                    className="inline-flex h-9 items-center rounded-lg border border-white/10 px-3 text-xs font-semibold text-white/80 disabled:opacity-50"
+                    className="inline-flex h-9 items-center rounded-lg border border-white/10 px-3 text-xs font-semibold text-white/80 hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {it.isArchived ? 'Restore' : 'Archive'}
                   </button>
@@ -266,7 +295,7 @@ export default function AdminAgentsTableClient({
                     type="button"
                     disabled={isBusy}
                     onClick={() => runAgentAction(it, 'delete')}
-                    className="inline-flex h-9 items-center rounded-lg border border-red-400/20 px-3 text-xs font-semibold text-red-300 disabled:opacity-50"
+                    className="inline-flex h-9 items-center rounded-lg border border-red-400/20 px-3 text-xs font-semibold text-red-300 hover:bg-red-400/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Permanently delete
                   </button>
@@ -279,22 +308,46 @@ export default function AdminAgentsTableClient({
       </div>
 
       {/* Desktop table */}
-      <div className="hidden overflow-x-auto rounded-xl border border-white/[0.07] md:block">
-        <table className="min-w-[1450px] w-full text-sm">
+      <p id="agent-table-scroll-help" className="mb-2 hidden text-xs text-white/45 lg:block">
+        Scroll horizontally when needed to reach all columns and actions. Focus the table region and use the arrow or Page keys to scroll.
+      </p>
+      <div
+        role="region"
+        aria-label="Agent verification table"
+        aria-describedby="agent-table-scroll-help"
+        tabIndex={0}
+        onKeyDown={handleTableScrollKeyDown}
+        className="hidden w-full min-w-0 overscroll-x-contain overflow-x-auto rounded-xl border border-white/[0.07] scrollbar-thin focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 lg:block"
+      >
+        <table className="w-full min-w-[1585px] table-fixed text-sm">
+          <colgroup>
+            <col className="w-[240px]" />
+            <col className="w-[140px]" />
+            <col className="w-[130px]" />
+            <col className="w-[90px]" />
+            <col className="w-[120px]" />
+            <col className="w-[85px]" />
+            <col className="w-[150px]" />
+            <col className="w-[90px]" />
+            <col className="w-[130px]" />
+            <col className="w-[90px]" />
+            <col className="w-[160px]" />
+            <col className="w-[160px]" />
+          </colgroup>
           <thead>
             <tr className="text-left text-[11px] font-bold uppercase tracking-wider text-white/40 border-b border-white/[0.08]">
-              <th className="px-4 py-3">Agent</th>
-              <th className="px-4 py-3">Company</th>
-              <th className="px-4 py-3">Referred By</th>
-              <th className="px-4 py-3">Documents</th>
-              <th className="px-4 py-3">Progress</th>
-              <th className="px-4 py-3">Risk</th>
-              <th className="px-4 py-3">Verification</th>
-              <th className="px-4 py-3">Plan</th>
-              <th className="px-4 py-3">Subscription</th>
-              <th className="px-4 py-3">Days Left</th>
-              <th className="px-4 py-3">Submitted</th>
-              <th className="px-4 py-3">Actions</th>
+              <th scope="col" className="sticky left-0 z-30 border-r border-white/[0.08] bg-[#080e1a] px-4 py-3">Agent</th>
+              <th scope="col" className="px-4 py-3">Company</th>
+              <th scope="col" className="px-4 py-3">Referred By</th>
+              <th scope="col" className="px-4 py-3">Documents</th>
+              <th scope="col" className="px-4 py-3">Progress</th>
+              <th scope="col" className="px-4 py-3">Risk</th>
+              <th scope="col" className="px-4 py-3">Verification</th>
+              <th scope="col" className="px-4 py-3">Plan</th>
+              <th scope="col" className="px-4 py-3">Subscription</th>
+              <th scope="col" className="px-4 py-3">Days Left</th>
+              <th scope="col" className="px-4 py-3">Submitted</th>
+              <th scope="col" className="sticky right-0 z-30 border-l border-white/[0.08] bg-[#080e1a] px-4 py-3">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -303,34 +356,34 @@ export default function AdminAgentsTableClient({
               const risk = getRiskBadge(it.riskScore)
 
               return (
-                <tr key={it.agentId || it.userId} className="border-b border-white/[0.04] hover:bg-white/[0.015] transition-colors">
-                  <td className="py-4 pr-4">
-                    <div className="font-semibold text-white">{it.name}</div>
-                    <div className="text-xs text-white/50 mt-0.5">{it.email}</div>
+                <tr key={it.agentId || it.userId} className="group border-b border-white/[0.04] transition-colors hover:bg-white/[0.025]">
+                  <td className="sticky left-0 z-20 border-r border-white/[0.06] bg-[#0f1a2e] px-4 py-4 align-top group-hover:bg-[#122037]">
+                    <div className="break-words font-semibold text-white [overflow-wrap:anywhere]">{it.name}</div>
+                    <div className="mt-0.5 break-all text-xs leading-5 text-white/60">{it.email}</div>
                   </td>
-                  <td className="py-4 pr-4 text-white/80">{it.company || '—'}</td>
-                  <td className="py-4 pr-4">
+                  <td className="px-4 py-4 align-top text-white/80 [overflow-wrap:anywhere]">{it.company || '—'}</td>
+                  <td className="px-4 py-4 align-top">
                     {it.referralDetails ? (
                       <div className="flex flex-col gap-1">
-                        <span className="inline-flex items-center px-2 py-1 rounded-lg bg-purple-500/10 border border-purple-400/20 text-[10px] font-semibold text-purple-300 w-fit">
+                        <span className="inline-flex w-fit max-w-full items-center break-words rounded-lg border border-purple-400/20 bg-purple-500/10 px-2 py-1 text-[10px] font-semibold text-purple-300 [overflow-wrap:anywhere]">
                           {it.referralDetails}
                         </span>
-                        {it.referralSource && <span className="text-xs text-white/40">via {it.referralSource}</span>}
+                        {it.referralSource && <span className="break-words text-xs text-white/40 [overflow-wrap:anywhere]">via {it.referralSource}</span>}
                       </div>
                     ) : (
                       <span className="text-xs text-white/40">—</span>
                     )}
                   </td>
-                  <td className="py-4 pr-4">
-                    <div className="flex items-center gap-2">
+                  <td className="px-4 py-4 align-top">
+                    <div className="flex items-center gap-2 whitespace-nowrap">
                       <span className="text-white/90 font-semibold">{it.approvedDocs}</span>
                       <span className="text-white/30">/</span>
                       <span className="text-white/60">{it.totalDocs}</span>
                       <span className="text-[10px] text-white/40">docs</span>
                     </div>
                   </td>
-                  <td className="py-4 pr-4">
-                    <div className="flex items-center gap-2">
+                  <td className="px-4 py-4 align-top">
+                    <div className="flex items-center gap-2 whitespace-nowrap">
                       <div className="h-1.5 w-20 rounded-full bg-white/[0.06] overflow-hidden">
                         <div
                           className="h-full rounded-full bg-gradient-to-r from-amber-400 to-amber-500 transition-all duration-500"
@@ -340,29 +393,29 @@ export default function AdminAgentsTableClient({
                       <span className="text-xs text-white/60 font-medium">{it.completionPercentage}%</span>
                     </div>
                   </td>
-                  <td className="py-4 pr-4">
+                  <td className="px-4 py-4 align-top">
                     <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${risk.cls}`}>
                       {risk.label}
                     </span>
                   </td>
-                  <td className="py-4 pr-4">
-                    <span className={`inline-flex rounded-full border px-3 py-1 text-[10px] font-bold uppercase ${getStatusBadge(vs)}`}>
+                  <td className="px-4 py-4 align-top">
+                    <span className={`inline-flex max-w-full whitespace-normal rounded-full border px-3 py-1 text-center text-[10px] font-bold uppercase ${getStatusBadge(vs)}`}>
                       {vs.replace('_', ' ')}
                     </span>
                   </td>
-                  <td className="py-4 pr-4">
+                  <td className="px-4 py-4 align-top">
                     {it.subscriptionPlan ? (
-                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[11px] font-semibold text-white/80">
+                      <span className="inline-flex max-w-full items-center break-words rounded-lg border border-white/[0.08] bg-white/[0.04] px-2.5 py-1 text-[11px] font-semibold text-white/80 [overflow-wrap:anywhere]">
                         {it.subscriptionPlan}
                       </span>
                     ) : (
                       <span className="text-xs text-white/40">—</span>
                     )}
                   </td>
-                  <td className="py-4 pr-4">
+                  <td className="px-4 py-4 align-top">
                     {it.subscriptionStatus ? (
                       <span
-                        className={`inline-flex items-center px-2.5 py-1 rounded-lg text-[10px] font-semibold border ${
+                        className={`inline-flex max-w-full items-center break-words rounded-lg border px-2.5 py-1 text-[10px] font-semibold [overflow-wrap:anywhere] ${
                           it.subscriptionStatus === 'ACTIVE' || it.subscriptionStatus === 'TRIAL'
                             ? 'bg-emerald-500/10 border-emerald-400/20 text-emerald-400'
                             : it.subscriptionStatus === 'EXPIRED'
@@ -376,10 +429,10 @@ export default function AdminAgentsTableClient({
                       <span className="text-xs text-white/40">—</span>
                     )}
                   </td>
-                  <td className="py-4 pr-4">
+                  <td className="px-4 py-4 align-top">
                     {it.subscriptionDaysRemaining !== null ? (
                       <span
-                        className={`text-xs font-semibold ${
+                        className={`whitespace-nowrap text-xs font-semibold ${
                           it.subscriptionDaysRemaining === 0
                             ? 'text-red-400'
                             : it.subscriptionDaysRemaining <= 7
@@ -393,13 +446,13 @@ export default function AdminAgentsTableClient({
                       <span className="text-xs text-white/40">—</span>
                     )}
                   </td>
-                  <td className="py-4 pr-4 text-xs text-white/50">{it.createdAt || '—'}</td>
-                  <td className="py-4 pr-4">
-                    <div className="flex min-w-[140px] flex-col items-stretch gap-2">
+                  <td className="px-4 py-4 align-top text-xs text-white/50 [overflow-wrap:anywhere]">{it.createdAt || '—'}</td>
+                  <td className="sticky right-0 z-20 border-l border-white/[0.06] bg-[#0f1a2e] px-3 py-4 align-top group-hover:bg-[#122037]">
+                    <div className="flex min-w-[136px] flex-col items-stretch gap-2">
                       {it.agentId && (
                         <Link
                           href={`/admin/agents/${it.agentId}`}
-                          className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400/90 to-amber-500/90 px-4 text-[11px] font-bold text-[#0b1220] shadow-sm shadow-amber-500/20 transition-all duration-200 hover:from-amber-300 hover:to-amber-400 hover:shadow-md"
+                          className="inline-flex min-h-8 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-amber-400/90 to-amber-500/90 px-2 text-center text-[11px] font-bold leading-tight text-[#0b1220] shadow-sm shadow-amber-500/20 transition-all duration-200 hover:from-amber-300 hover:to-amber-400 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400"
                         >
                           <svg className="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
@@ -413,7 +466,7 @@ export default function AdminAgentsTableClient({
                           type="button"
                           disabled={busyId === it.agentId}
                           onClick={() => runAgentAction(it, it.isArchived ? 'restore' : 'archive')}
-                          className="h-8 rounded-lg border border-white/10 px-2 text-[11px] font-semibold text-white/80 disabled:opacity-50"
+                          className="min-h-8 rounded-lg border border-white/10 px-2 text-[11px] font-semibold text-white/80 hover:bg-white/[0.05] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           {it.isArchived ? 'Restore' : 'Archive'}
                         </button>
@@ -423,7 +476,7 @@ export default function AdminAgentsTableClient({
                           type="button"
                           disabled={busyId === it.agentId}
                           onClick={() => runAgentAction(it, 'delete')}
-                          className="h-8 rounded-lg border border-red-400/20 px-2 text-[11px] font-semibold text-red-300 disabled:opacity-50"
+                          className="min-h-8 rounded-lg border border-red-400/20 px-2 text-[11px] font-semibold leading-tight text-red-300 hover:bg-red-400/[0.08] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400 disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           Permanently delete
                         </button>
