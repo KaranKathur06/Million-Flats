@@ -18,6 +18,7 @@ const STARTUP_TABLES = new Set([
   'password_reset_tokens',
   'login_otps',
   'user_preferences',
+  'buyers',
   'agents',
   'agent_subscriptions',
   'agent_metrics',
