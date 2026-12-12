@@ -1,6 +1,7 @@
 import { canonicalizePropertyImport } from '@/lib/propertyCanonical'
 import { createManualProperty } from '@/lib/manualPropertyService'
 import { normalizeArea, normalizeBedrooms, normalizeBoolean, normalizePrice } from '@/lib/imports/normalization'
+import { resolveLocationCountry } from '@/lib/locationResolver'
 import type {
   CanonicalPayloadResult,
   CanonicalMappingInput,
@@ -24,7 +25,7 @@ import { readImportField } from '@/lib/imports/field-utils'
 import { detectPropertyType } from './property-type-detection'
 import { extractFloor, extractParking, extractPossession } from './contamination-detection'
 import { validateRecord } from './conditional-validation'
-import { resolveOwnership, validateAgentIsApproved } from '@/lib/imports/relations/ownership-resolution'
+import { resolveOwnership, validateAgentAuthorization } from '@/lib/imports/relations/ownership-resolution'
 
 const SQUAREYARDS_SOURCE_PROFILE_KEY = 'squareyards-property-v1'
 
@@ -74,13 +75,21 @@ export function resolvePropertyCurrency(raw: Record<string, unknown> | null | un
   if (explicitCurrency) return explicitCurrency
 
   const location = typeof source.location === 'object' && source.location !== null ? source.location as Record<string, unknown> : {}
-  const countryCode = String((source.countryCode ?? source.country ?? source.countryIso2 ?? '') || '').trim().toUpperCase()
-  const countryIso2 = String((source.countryIso2 ?? '') || '').trim().toUpperCase()
-  const city = String((source.city ?? location.city ?? '') || '').trim().toLowerCase()
-  const community = String((source.community ?? location.community ?? '') || '').trim().toLowerCase()
+  const sourceCountry = String((source.country ?? source.countryCode ?? source.countryIso2 ?? '') || '').trim()
+  const city = String((source.city ?? location.city ?? '') || '').trim()
+  const community = String((source.community ?? location.community ?? '') || '').trim()
+  const currencyHint = String((source.currency ?? source.priceCurrency ?? source.currencyCode ?? '') || '').trim().toUpperCase()
 
-  if (countryCode === 'INDIA' || countryCode === 'IN' || countryIso2 === 'IN' || /(india|mumbai|navi mumbai|delhi|bengaluru|pune|hyderabad|chennai|kolkata|gurugram|noida|thane|lucknow)/i.test(`${city} ${community}`)) return 'INR'
-  if (countryCode === 'UAE' || countryCode === 'AE' || countryIso2 === 'AE' || /(uae|dubai|abu dhabi|sharjah|ajman|ras al khaimah|fujairah|umm al quwain|al ain)/i.test(`${city} ${community}`)) return 'AED'
+  const countryResolution = resolveLocationCountry({
+    country: sourceCountry || undefined,
+    city: city || undefined,
+    community: community || undefined,
+    currency: currencyHint || undefined,
+    address: undefined,
+  })
+
+  if (countryResolution.countryIso2 === 'IN') return 'INR'
+  if (countryResolution.countryIso2 === 'AE') return 'AED'
 
   return null
 }
@@ -136,6 +145,15 @@ function detectSquareYardsProperties(fields: string[], sample?: Record<string, u
   }
 }
 
+export interface PropertyMediaInput {
+  url: string
+  category?: 'COVER' | 'EXTERIOR' | 'LIVING_ROOM' | 'BEDROOM' | 'KITCHEN' | 'BATHROOM' | 'VIEW' | 'FLOOR_PLANS' | 'AMENITIES' | 'OTHER'
+  altText?: string
+  position?: number
+  mimeType?: string
+  sizeBytes?: number
+}
+
 export interface CanonicalManualPropertyInput {
   title: string
   agentId: string
@@ -164,6 +182,8 @@ export interface CanonicalManualPropertyInput {
   paymentPlanText?: string | null
   emiNote?: string | null
   tour3dUrl?: string | null
+  // Media fields for import pipeline
+  media?: PropertyMediaInput[]
 }
 
 function readValue(record: Record<string, unknown>, paths: string[]) {
@@ -207,20 +227,40 @@ export const propertyImportAdapter: ImportAdapter<CanonicalManualPropertyInput> 
     const price = normalizePrice(readValue(raw, ['price', 'asking_price', 'askingPrice', 'amount']), readValue(raw, ['currency', 'price_currency']))
     const bedrooms = normalizeBedrooms(readValue(raw, ['bedrooms', 'bhk', 'beds', 'bedrooms_count']))
     const area = normalizeArea(readValue(raw, ['squareFeet', 'square_feet', 'built_up_area', 'area', 'size']), readValue(raw, ['areaUnit', 'area_unit', 'unit']))
-    
+
     const floor = extractFloor(readValue(raw, ['floorLevel', 'floor_level', 'floor', 'floorNo']))
     const parking = extractParking(readValue(raw, ['parking', 'parkingSpaces', 'parking_spaces']))
     const possession = extractPossession(readValue(raw, ['possessionStatus', 'possession_status', 'status']))
-    
+
+    // Extract media fields from raw payload
+    const mediaFields: PropertyMediaInput[] = []
+    const mediaKeys = ['imageUrl', 'image_url', 'image', 'thumbnail', 'thumbnailUrl', 'thumbnail_url',
+      'gallery', 'images', 'media', 'coverImage', 'cover_image', 'cover',
+      'photos', 'pictures', 'mediaUrl', 'media_url', 'imageUrls', 'image_urls',
+      'galleryImages', 'gallery_images', 'photoUrls', 'photo_urls']
+
+    for (const key of mediaKeys) {
+      const value = readValue(raw, [key])
+      if (value != null && String(value).trim() !== '') {
+        const urls = Array.isArray(value) ? value : [value]
+        for (const url of urls) {
+          const urlStr = String(url).trim()
+          if (urlStr && this.isValidMediaUrl(urlStr)) {
+            mediaFields.push({ url: urlStr, category: 'OTHER', position: mediaFields.length })
+          }
+        }
+      }
+    }
+
     const warnings: string[] = []
     const errors: string[] = []
-    
+
     if (price.unresolved) warnings.push('PRICE_UNRESOLVED: ' + (price.display || 'unknown'))
     if (area.unresolved) warnings.push('AREA_UNRESOLVED: ' + (area.display || 'unknown'))
     if (floor.contaminated && floor.warning) warnings.push(floor.warning)
     if (parking.contaminated && parking.warning) warnings.push(parking.warning)
     if (possession.contaminated && possession.warning) warnings.push(possession.warning)
-    
+
     const normalized = {
       ...raw,
       title: asText(readValue(raw, ['title', 'property_name', 'listing_title', 'name'])),
@@ -248,11 +288,21 @@ export const propertyImportAdapter: ImportAdapter<CanonicalManualPropertyInput> 
       sourceProvider: readValue(raw, ['sourceProvider', 'source_provider', 'provider', 'source']),
       sourceUrl: readValue(raw, ['sourceUrl', 'source_url', 'listing_url', 'url']),
       sourceListingId: readValue(raw, ['sourceListingId', 'source_listing_id', 'external_id', 'listing_id']),
+      media: mediaFields.length > 0 ? mediaFields : undefined,
     }
     return {
       normalized,
       warnings,
       errors,
+    }
+  },
+
+  isValidMediaUrl(url: string): boolean {
+    try {
+      const parsed = new URL(url)
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname)
+    } catch {
+      return false
     }
   },
 
@@ -266,6 +316,10 @@ export const propertyImportAdapter: ImportAdapter<CanonicalManualPropertyInput> 
     const value = canonicalized.normalized as Record<string, unknown>
     const resolvedIntent = resolvePropertyImportIntent({ ...normalized, ...value }, typeof value.intent === 'string' ? String(value.intent) : null)
     const resolvedCurrency = resolvePropertyCurrency({ ...normalized, ...value }) || asText(value.priceCurrency || value.currency)
+
+    // Pass through media from normalized payload (extracted in normalize())
+    const media = Array.isArray(value.media) ? value.media : undefined
+
     const canonical: CanonicalManualPropertyInput = {
       title: String(value.title || '').trim(),
       agentId: String(value.agentId || '').trim(),
@@ -293,6 +347,7 @@ export const propertyImportAdapter: ImportAdapter<CanonicalManualPropertyInput> 
       paymentPlanText: asText(value.paymentPlanText),
       emiNote: asText(value.emiNote),
       tour3dUrl: asText(value.tour3dUrl),
+      media,
     }
 
     const fieldConfidence: Record<string, number> = {}
@@ -374,12 +429,17 @@ export const propertyImportAdapter: ImportAdapter<CanonicalManualPropertyInput> 
         signals: ownership.signals,
         requiresManualReview: ownership.requiresManualReview,
         reason: ownership.reason,
+        authorizationStatus: ownership.authorizationStatus,
       }
 
       if (ownership.resolved && ownership.agentId) {
         metadata.resolvedAgentId = ownership.agentId
+        metadata.authorizationStatus = ownership.authorizationStatus
         if (ownership.requiresManualReview) {
           warnings.push(`Ownership auto-resolved with low confidence (${Math.round(ownership.confidence * 100)}%): ${ownership.reason}`)
+        }
+        if (ownership.authorizationStatus && ownership.authorizationStatus !== 'AUTHORIZED') {
+          warnings.push(`Resolved agent has authorization status: ${ownership.authorizationStatus} - property will be imported as DRAFT`)
         }
       } else if (!ownership.resolved && ownership.requiresManualReview) {
         errors.push(`Could not resolve property ownership: ${ownership.reason}. Manual agent assignment required.`)
@@ -389,10 +449,13 @@ export const propertyImportAdapter: ImportAdapter<CanonicalManualPropertyInput> 
 
       warnings.push(...ownership.warnings)
     } else {
-      // Validate that provided agent is still approved
-      const agentValidation = await validateAgentIsApproved(input.canonical.agentId)
-      if (!agentValidation.valid) {
+      // Validate agent authorization status (allows import for all statuses except NOT_FOUND)
+      const agentValidation = await validateAgentAuthorization(input.canonical.agentId)
+      metadata.authorizationStatus = agentValidation.authorizationStatus
+      if (!agentValidation.canImport) {
         errors.push(`Agent validation failed: ${agentValidation.reason}`)
+      } else if (agentValidation.authorizationStatus !== 'AUTHORIZED') {
+        warnings.push(`Agent has authorization status: ${agentValidation.authorizationStatus} - property will be imported as DRAFT`)
       }
     }
 
@@ -422,7 +485,34 @@ export const propertyImportAdapter: ImportAdapter<CanonicalManualPropertyInput> 
       const existing = await db.manualProperty.findFirst({ where: { OR: duplicateFilters }, select: { id: true } })
       if (existing) return { status: 'skipped', entityId: existing.id, affectedPaths: [], reason: 'Matching property already exists.' }
     }
-    const created = await createManualProperty(input.canonical, { db: input.db as any })
+
+    // Determine property status based on agent authorization
+    const authStatus = (input.metadata as any)?.authorizationStatus || 'DRAFT'
+    const propertyStatus = authStatus === 'AUTHORIZED' ? 'SUBMITTED' : 'DRAFT'
+
+    const canonicalWithStatus = {
+      ...input.canonical,
+      status: propertyStatus,
+    }
+
+    const created = await createManualProperty(canonicalWithStatus, { db: input.db as any })
+
+    // Create media records if provided
+    const media = (input.canonical as any).media
+    if (Array.isArray(media) && media.length > 0) {
+      const propertyId = created.property.id
+      const mediaData = media.map((m: any, index: number) => ({
+        propertyId,
+        category: m.category || 'OTHER',
+        url: m.url,
+        altText: m.altText || null,
+        position: typeof m.position === 'number' ? m.position : index,
+        mimeType: m.mimeType || null,
+        sizeBytes: m.sizeBytes || null,
+      }))
+      await db.manualPropertyMedia.createMany({ data: mediaData })
+    }
+
     return { status: 'created', entityId: created.property.id, affectedPaths: created.affectedPaths }
   },
 }

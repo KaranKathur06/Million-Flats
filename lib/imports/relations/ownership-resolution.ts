@@ -6,7 +6,7 @@
 
 import { prisma } from '@/lib/prisma'
 import { isPrismaInfrastructureError } from '@/lib/imports/core/retry-pool-timeout'
-import { approvedImportAgentWhere, isAgentImportApproved } from '@/lib/agentImportEligibility'
+import { approvedImportAgentWhere, isAgentImportApproved, pendingImportAgentWhere, importOwnerAgentWhere } from '@/lib/agentImportEligibility'
 
 export interface OwnershipSignal {
   type: 'explicit_id' | 'city_match' | 'locality_match' | 'geo_proximity' | 'agent_specialization'
@@ -23,6 +23,11 @@ export interface OwnershipResolution {
   warnings: string[]
   requiresManualReview: boolean
   reason: string
+  // Authorization status - whether the resolved agent is approved for publication
+  // DRAFT = agent exists but not fully approved (import allowed as DRAFT)
+  // AUTHORIZED = agent fully approved (import can be LIVE)
+  // PENDING_AUTH = agent in verification pipeline (import allowed, needs review before publish)
+  authorizationStatus?: 'AUTHORIZED' | 'DRAFT' | 'PENDING_AUTH'
 }
 
 export interface OwnershipResolutionInput {
@@ -80,6 +85,29 @@ function isSourceAuthorized(source: string | undefined | null): boolean {
   return SUPPORTED_SOURCES.includes(source.toLowerCase())
 }
 
+/**
+ * Determine agent authorization status for import
+ * AUTHORIZED - fully approved, can publish LIVE
+ * PENDING_AUTH - in verification pipeline, import allowed as DRAFT, needs review before publish
+ * DRAFT - registered but not yet in verification, import allowed as DRAFT
+ */
+function getAgentAuthorizationStatus(agent: any): 'AUTHORIZED' | 'PENDING_AUTH' | 'DRAFT' {
+  if (isAgentImportApproved(agent)) {
+    return 'AUTHORIZED'
+  }
+  // Check if agent is in pending verification state
+  if (agent.approved === false &&
+      ['PENDING', 'SUBMITTED', 'UNDER_REVIEW'].includes(agent.verificationStatus) &&
+      agent.status !== 'REJECTED' &&
+      agent.status !== 'SUSPENDED' &&
+      agent.archivedAt === null &&
+      agent.user?.status === 'ACTIVE') {
+    return 'PENDING_AUTH'
+  }
+  // Agent exists but not approved - allow import as DRAFT
+  return 'DRAFT'
+}
+
 export async function resolveOwnership(input: OwnershipResolutionInput): Promise<OwnershipResolution> {
   const signals: OwnershipSignal[] = []
   const warnings: string[] = []
@@ -124,33 +152,33 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
           requiresManualReview: true,
           reason: 'Explicit agentId was not found',
         }
-      } else if (!isAgentImportApproved(agent)) {
-        warnings.push(`Agent '${input.agentId}' is not currently approved and active (status '${agent.status}')`)
-        return {
-          resolved: false,
-          agentId: null,
-          confidence: 0,
-          signals,
-          warnings,
-          requiresManualReview: true,
-          reason: 'Explicit agentId is not currently approved and active',
-        }
-      } else {
-        signals.push({
-          type: 'explicit_id',
-          confidence: 0.99,
-          agentId: input.agentId,
-          reason: 'Explicit agentId provided in source data',
-        })
-        return {
-          resolved: true,
-          agentId: input.agentId,
-          confidence: 0.99,
-          signals,
-          warnings,
-          requiresManualReview: false,
-          reason: 'Explicit agentId validation successful',
-        }
+      }
+
+      // Agent exists - determine authorization status
+      const authStatus = getAgentAuthorizationStatus(agent)
+      signals.push({
+        type: 'explicit_id',
+        confidence: 0.99,
+        agentId: input.agentId,
+        reason: 'Explicit agentId provided in source data',
+      })
+
+      // Allow import but track authorization status
+      // AUTHORIZED = can go LIVE, DRAFT/PENDING_AUTH = import as DRAFT, requires review before publish
+      const requiresReview = authStatus !== 'AUTHORIZED'
+      if (requiresReview) {
+        warnings.push(`Agent '${input.agentId}' has authorization status '${authStatus}' - import will be DRAFT, requires review before publishing`)
+      }
+
+      return {
+        resolved: true,
+        agentId: input.agentId,
+        confidence: 0.99,
+        signals,
+        warnings,
+        requiresManualReview: requiresReview,
+        reason: `Explicit agentId resolved (authorization: ${authStatus})`,
+        authorizationStatus: authStatus,
       }
     } catch (error) {
       if (isPrismaInfrastructureError(error)) throw error
@@ -163,13 +191,14 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
     const city = input.city.trim()
 
     try {
+      // Use importOwnerAgentWhere to include both approved and pending agents
       const serviceAreaQuery = await prisma.agentServiceArea.findMany({
         where: {
           city: {
             equals: city,
             mode: 'insensitive',
           },
-          agent: approvedImportAgentWhere,
+          agent: importOwnerAgentWhere,
           ...(input.locality && {
             OR: [
               { locality: null }, // Agents serving entire city
@@ -198,64 +227,74 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
       })
 
       if (serviceAreaQuery.length > 0) {
-        // Filter for approved agents
-        const approvedAreas = serviceAreaQuery.filter((area) => isAgentImportApproved(area.agent))
+        // Categorize agents by authorization status
+        const authorizedAreas = serviceAreaQuery.filter((area) => isAgentImportApproved(area.agent))
+        const pendingAreas = serviceAreaQuery.filter((area) => !isAgentImportApproved(area.agent))
 
-        if (approvedAreas.length > 0) {
+        // Prefer authorized agents, fall back to pending
+        const candidateAreas = authorizedAreas.length > 0 ? authorizedAreas : pendingAreas
+        const usingPending = authorizedAreas.length === 0
+
+        if (candidateAreas.length > 0) {
           // Prefer exact locality match if available
-          const localityMatch = approvedAreas.find(
+          const localityMatch = candidateAreas.find(
             (area) => area.locality && input.locality && area.locality.toLowerCase() === input.locality.toLowerCase(),
           )
 
           if (localityMatch) {
+            const authStatus = getAgentAuthorizationStatus(localityMatch.agent)
             signals.push({
               type: 'locality_match',
-              confidence: 0.92,
+              confidence: usingPending ? 0.85 : 0.92, // Slightly lower confidence for pending
               agentId: localityMatch.agentId,
-              reason: `Agent serves '${input.locality}' in '${city}'`,
+              reason: `Agent serves '${input.locality}' in '${city}'${usingPending ? ' (pending authorization)' : ''}`,
             })
             return {
               resolved: true,
               agentId: localityMatch.agentId,
-              confidence: 0.92,
+              confidence: usingPending ? 0.85 : 0.92,
               signals,
-              warnings,
-              requiresManualReview: false,
-              reason: 'City + Locality match via AgentServiceArea',
+              warnings: [...warnings, ...(usingPending ? [`Resolved agent has pending authorization status`] : [])],
+              requiresManualReview: usingPending,
+              reason: usingPending ? 'City + Locality match via AgentServiceArea (pending authorization)' : 'City + Locality match via AgentServiceArea',
+              authorizationStatus: authStatus,
             }
           }
 
           // Fall back to city-wide match
-          const cityWideMatch = approvedAreas.find((area) => !area.locality)
+          const cityWideMatch = candidateAreas.find((area) => !area.locality)
           if (cityWideMatch) {
+            const authStatus = getAgentAuthorizationStatus(cityWideMatch.agent)
             signals.push({
               type: 'city_match',
-              confidence: 0.80,
+              confidence: usingPending ? 0.70 : 0.80,
               agentId: cityWideMatch.agentId,
-              reason: `Agent serves entire city of '${city}'`,
+              reason: `Agent serves entire city of '${city}'${usingPending ? ' (pending authorization)' : ''}`,
             })
             return {
               resolved: true,
               agentId: cityWideMatch.agentId,
-              confidence: 0.80,
+              confidence: usingPending ? 0.70 : 0.80,
               signals,
-              warnings,
-              requiresManualReview: false,
-              reason: 'City-wide match via AgentServiceArea',
+              warnings: [...warnings, ...(usingPending ? [`Resolved agent has pending authorization status`] : [])],
+              requiresManualReview: usingPending,
+              reason: usingPending ? 'City-wide match via AgentServiceArea (pending authorization)' : 'City-wide match via AgentServiceArea',
+              authorizationStatus: authStatus,
             }
           }
 
-          // Multiple approved agents in this area - gather signals
-          for (const area of approvedAreas.slice(0, 5)) {
+          // Multiple agents in this area - gather signals
+          for (const area of candidateAreas.slice(0, 5)) {
+            const authStatus = getAgentAuthorizationStatus(area.agent)
             signals.push({
               type: 'city_match',
-              confidence: 0.75,
+              confidence: usingPending ? 0.65 : 0.75,
               agentId: area.agentId,
-              reason: `Agent operates in '${city}' area`,
+              reason: `Agent operates in '${city}' area${usingPending ? ' (pending authorization)' : ''}`,
             })
           }
         } else if (serviceAreaQuery.length > 0) {
-          warnings.push(`Found ${serviceAreaQuery.length} agents in '${city}' but none are approved`)
+          warnings.push(`Found ${serviceAreaQuery.length} agents in '${city}' but none are import-eligible`)
         }
       } else {
         warnings.push(`No agents found with service area in '${city}'`)
@@ -273,7 +312,7 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
         where: {
           latitude: { not: null },
           longitude: { not: null },
-          agent: approvedImportAgentWhere,
+          agent: importOwnerAgentWhere,
         },
         select: {
           agentId: true,
@@ -296,13 +335,17 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
         take: 100,
       })
 
-      const proximityMatches = nearbyAreas
-        .filter((area) => isAgentImportApproved(area.agent))
+      const authorizedAreas = nearbyAreas.filter((area) => isAgentImportApproved(area.agent))
+      const pendingAreas = nearbyAreas.filter((area) => !isAgentImportApproved(area.agent))
+      const candidateAreas = authorizedAreas.length > 0 ? authorizedAreas : pendingAreas
+      const usingPending = authorizedAreas.length === 0
+
+      const proximityMatches = candidateAreas
         .map((area) => {
           if (area.latitude === null || area.longitude === null) return null
           const distance = geoDistance(input.latitude!, input.longitude!, area.latitude, area.longitude)
           const confidence = geoProximityConfidence(distance)
-          return { agentId: area.agentId, distance, confidence, area }
+          return { agentId: area.agentId, distance, confidence, area, authStatus: getAgentAuthorizationStatus(area.agent) }
         })
         .filter((m) => m !== null && m.confidence > 0.3)
         .sort((a, b) => (b?.confidence ?? 0) - (a?.confidence ?? 0))
@@ -312,9 +355,9 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
         if (match) {
           signals.push({
             type: 'geo_proximity',
-            confidence: match.confidence,
+            confidence: usingPending ? match.confidence * 0.9 : match.confidence,
             agentId: match.agentId,
-            reason: `Agent operates ${Math.round(match.distance)}km away (${match.area.city}/${match.area.locality || 'city-wide'})`,
+            reason: `Agent operates ${Math.round(match.distance)}km away (${match.area.city}/${match.area.locality || 'city-wide'})${usingPending ? ' (pending authorization)' : ''}`,
           })
         }
       }
@@ -329,7 +372,7 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
     try {
       const specializations = await prisma.agentSpecialization.findMany({
         where: {
-          agent: approvedImportAgentWhere,
+          agent: importOwnerAgentWhere,
         },
         select: {
           agentId: true,
@@ -349,16 +392,21 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
       })
 
       const propertyType = input.propertyType.toLowerCase()
-      const matchingSpecs = specializations.filter((spec) =>
+      const authorizedSpecs = specializations.filter((spec) =>
         isAgentImportApproved(spec.agent) && spec.propertyType.toLowerCase().includes(propertyType),
       )
+      const pendingSpecs = specializations.filter((spec) =>
+        !isAgentImportApproved(spec.agent) && spec.propertyType.toLowerCase().includes(propertyType),
+      )
+      const candidateSpecs = authorizedSpecs.length > 0 ? authorizedSpecs : pendingSpecs
+      const usingPending = authorizedSpecs.length === 0
 
-      for (const spec of matchingSpecs.slice(0, 3)) {
+      for (const spec of candidateSpecs.slice(0, 3)) {
         signals.push({
           type: 'agent_specialization',
-          confidence: 0.65,
+          confidence: usingPending ? 0.55 : 0.65,
           agentId: spec.agentId,
-          reason: `Agent specializes in '${input.propertyType}' properties`,
+          reason: `Agent specializes in '${input.propertyType}' properties${usingPending ? ' (pending authorization)' : ''}`,
         })
       }
     } catch (error) {
@@ -384,48 +432,76 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
   const sortedSignals = [...signals].sort((a, b) => b.confidence - a.confidence)
   const bestSignal = sortedSignals[0]
 
+  // Helper to fetch agent auth status for best signal
+  const getAuthStatusForSignal = async (signal: OwnershipSignal) => {
+    try {
+      const agent = await prisma.agent.findUnique({
+        where: { id: signal.agentId },
+        select: {
+          id: true,
+          approved: true,
+          status: true,
+          verificationStatus: true,
+          profileStatus: true,
+          archivedAt: true,
+          user: { select: { status: true } },
+        },
+      })
+      return agent ? getAgentAuthorizationStatus(agent) : 'DRAFT'
+    } catch {
+      return 'DRAFT'
+    }
+  }
+
   // If best signal is high confidence and type is strong (explicit/locality), resolve directly
   if (bestSignal.confidence >= 0.90 && ['explicit_id', 'locality_match'].includes(bestSignal.type)) {
+    const authStatus = await getAuthStatusForSignal(bestSignal)
     return {
       resolved: true,
       agentId: bestSignal.agentId,
       confidence: bestSignal.confidence,
       signals: sortedSignals,
       warnings,
-      requiresManualReview: false,
+      requiresManualReview: authStatus !== 'AUTHORIZED',
       reason: `High-confidence match: ${bestSignal.reason}`,
+      authorizationStatus: authStatus,
     }
   }
 
   // If best signal is city-level match with acceptable confidence
   if (bestSignal.confidence >= 0.80 && bestSignal.type === 'city_match') {
+    const authStatus = await getAuthStatusForSignal(bestSignal)
     return {
       resolved: true,
       agentId: bestSignal.agentId,
       confidence: bestSignal.confidence,
       signals: sortedSignals,
       warnings,
-      requiresManualReview: false,
+      requiresManualReview: authStatus !== 'AUTHORIZED',
       reason: `City-level match: ${bestSignal.reason}`,
+      authorizationStatus: authStatus,
     }
   }
 
   // If we have a geo-proximity match within 25km with multiple candidates
   const geoMatches = sortedSignals.filter((s) => s.type === 'geo_proximity' && s.confidence >= 0.5)
   if (geoMatches.length > 0) {
+    const authStatus = await getAuthStatusForSignal(geoMatches[0])
     return {
       resolved: true,
       agentId: geoMatches[0].agentId,
       confidence: geoMatches[0].confidence,
       signals: sortedSignals,
       warnings,
-      requiresManualReview: geoMatches.length > 1, // Flag for review if multiple candidates
+      requiresManualReview: geoMatches.length > 1 || authStatus !== 'AUTHORIZED', // Flag for review if multiple candidates or not authorized
       reason: `Geo-proximity match: ${geoMatches[0].reason}`,
+      authorizationStatus: authStatus,
     }
   }
 
   // Multiple weak signals - require manual review
   if (signals.length > 1) {
+    const authStatus = await getAuthStatusForSignal(bestSignal)
     return {
       resolved: false,
       agentId: null,
@@ -434,11 +510,13 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
       warnings: [...warnings, 'Multiple agents found but no clear best match'],
       requiresManualReview: true,
       reason: 'Multiple candidate agents with similar confidence',
+      authorizationStatus: authStatus,
     }
   }
 
   // Single weak signal - could resolve with warning
   if (bestSignal.confidence >= 0.65) {
+    const authStatus = await getAuthStatusForSignal(bestSignal)
     return {
       resolved: true,
       agentId: bestSignal.agentId,
@@ -447,6 +525,7 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
       warnings: [...warnings, `Using low-confidence signal (${Math.round(bestSignal.confidence * 100)}%): ${bestSignal.reason}`],
       requiresManualReview: true,
       reason: 'Low-confidence match - recommend manual verification',
+      authorizationStatus: authStatus,
     }
   }
 
@@ -462,9 +541,14 @@ export async function resolveOwnership(input: OwnershipResolutionInput): Promise
 }
 
 /**
- * Validate that agent is still approved (for use during commit phase)
+ * Validate agent authorization status for import (for use during commit phase)
+ * Returns authorization status instead of just pass/fail
  */
-export async function validateAgentIsApproved(agentId: string): Promise<{ valid: boolean; reason: string }> {
+export async function validateAgentAuthorization(agentId: string): Promise<{
+  authorizationStatus: 'AUTHORIZED' | 'PENDING_AUTH' | 'DRAFT' | 'NOT_FOUND';
+  reason: string;
+  canImport: boolean;
+}> {
   try {
     const agent = await prisma.agent.findUnique({
       where: { id: agentId },
@@ -480,16 +564,30 @@ export async function validateAgentIsApproved(agentId: string): Promise<{ valid:
     })
 
     if (!agent) {
-      return { valid: false, reason: `Agent '${agentId}' not found` }
+      return { authorizationStatus: 'NOT_FOUND', reason: `Agent '${agentId}' not found`, canImport: false }
     }
 
-    if (!isAgentImportApproved(agent)) {
-      return { valid: false, reason: `Agent is not currently approved and active (status '${agent.status}')` }
-    }
+    const authStatus = getAgentAuthorizationStatus(agent)
 
-    return { valid: true, reason: 'Agent is approved and active' }
+    // All statuses from getAgentAuthorizationStatus can import (as DRAFT)
+    // Only AUTHORIZED can publish LIVE
+    // NOT_FOUND is handled separately (agent not found)
+    return {
+      authorizationStatus: authStatus,
+      reason: `Agent authorization status: ${authStatus}`,
+      canImport: true,
+    }
   } catch (error) {
     if (isPrismaInfrastructureError(error)) throw error
-    return { valid: false, reason: `Error validating agent: ${error instanceof Error ? error.message : 'Unknown error'}` }
+    return { authorizationStatus: 'NOT_FOUND', reason: `Error validating agent: ${error instanceof Error ? error.message : 'Unknown error'}`, canImport: false }
+  }
+}
+
+// Backward compatibility
+export async function validateAgentIsApproved(agentId: string): Promise<{ valid: boolean; reason: string }> {
+  const result = await validateAgentAuthorization(agentId)
+  return {
+    valid: result.authorizationStatus === 'AUTHORIZED',
+    reason: result.reason,
   }
 }

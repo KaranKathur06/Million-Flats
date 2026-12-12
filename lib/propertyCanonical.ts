@@ -218,9 +218,14 @@ export function canonicalizePropertyImport(payload: unknown) {
     // Metadata fields
     'scrapedAt', 'scraped_at', 'createdAt', 'created_at', 'updatedAt', 'updated_at',
     'description', 'shortdescription',
+    // Media fields (accepted for import pipeline - mapped to ManualPropertyMedia)
+    'imageUrl', 'image_url', 'image', 'thumbnail', 'thumbnailUrl', 'thumbnail_url',
+    'gallery', 'images', 'media', 'coverImage', 'cover_image', 'cover',
+    'photos', 'pictures', 'mediaUrl', 'media_url', 'imageUrls', 'image_urls',
+    'galleryImages', 'gallery_images', 'photoUrls', 'photo_urls',
   ])
 
-  const unsupported: string[] = []
+  const mediaFields: Record<string, unknown> = {}
 
   const walk = (value: unknown, path: string) => {
     if (Array.isArray(value)) {
@@ -232,11 +237,18 @@ export function canonicalizePropertyImport(payload: unknown) {
 
     Object.entries(value as Record<string, any>).forEach(([key, nested]) => {
       const lower = key.toLowerCase()
+      const isMediaKey = /image|media|gallery|photo|cover|thumbnail|picture/.test(lower)
+
       if (!supportedPropertyKeys.has(key) && !supportedPropertyKeys.has(lower)) {
-        const isMediaField = /image|media|gallery|photo|cover/.test(lower)
-        if (isMediaField) {
-          unsupported.push(`Unsupported field: ${key}`)
+        // Unknown field - but we don't fail on media fields anymore
+        if (!isMediaKey) {
+          // Could log unknown fields for debugging but don't fail
         }
+      }
+
+      // Extract media fields for later processing
+      if (isMediaKey && nested != null && String(nested).trim() !== '') {
+        mediaFields[key] = nested
       }
 
       if (nested && typeof nested === 'object') {
@@ -246,12 +258,6 @@ export function canonicalizePropertyImport(payload: unknown) {
   }
 
   walk(payload, 'root')
-
-  if (unsupported.length > 0) {
-    result.ok = false
-    result.errors = Array.from(new Set(unsupported))
-    return result
-  }
 
   const record = root.property && typeof root.property === 'object' ? root.property : root
   const locationBody = record.location || {}
@@ -268,6 +274,8 @@ export function canonicalizePropertyImport(payload: unknown) {
     city: normalized.city,
     community: normalized.community,
     schemaVersion: root.schemaVersion || 'property-import-v1',
+    // Media fields extracted from source payload (mapped to ManualPropertyMedia on commit)
+    media: Object.keys(mediaFields).length > 0 ? mediaFields : undefined,
   }
 
   return result

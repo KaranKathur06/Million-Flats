@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { requireAgentProfileSession } from '@/lib/agentAuth'
 import { buildApiErrorEnvelope, buildApiSuccessEnvelope } from '@/lib/api-response'
-import { s3ObjectExists } from '@/lib/s3'
+import { s3ObjectExists, s3DeleteObject } from '@/lib/s3'
 
 /**
  * GET  /api/agent/documents — list all documents for the authenticated agent
@@ -122,15 +122,32 @@ export async function POST(req: Request) {
 
   const agentId = auth.agentId
 
-  let document
+  // Track if we need to clean up GCS object on failure
+  let createdDocument: any = null
+  let gcsKeyToCleanup: string | null = s3Key || null
+
   try {
     if (!s3Key) {
-      throw new Error('s3Key is required for storage verification')
+      return NextResponse.json(buildApiErrorEnvelope('s3Key is required for storage verification', 'MISSING_S3_KEY'), { status: 400 })
     }
 
     const objectExists = await s3ObjectExists({ key: s3Key })
     if (!objectExists) {
       return NextResponse.json(buildApiErrorEnvelope('Uploaded object not found in storage', 'STORAGE_OBJECT_NOT_FOUND'), { status: 500 })
+    }
+
+    // Verify MIME type matches allowed types (re-verify even though presign validated)
+    const allowedMimeTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
+    if (mimeType && !allowedMimeTypes.includes(mimeType)) {
+      // Attempt cleanup
+      await cleanupGcsObject(s3Key)
+      return NextResponse.json(buildApiErrorEnvelope('Invalid file type', 'INVALID_MIME_TYPE'), { status: 400 })
+    }
+
+    // Verify size limit (re-verify)
+    if (sizeBytes && sizeBytes > 15 * 1024 * 1024) {
+      await cleanupGcsObject(s3Key)
+      return NextResponse.json(buildApiErrorEnvelope('File size exceeds 15MB limit', 'FILE_TOO_LARGE'), { status: 400 })
     }
 
     const existing = await (prisma as any).agentDocument.findFirst({
@@ -140,7 +157,7 @@ export async function POST(req: Request) {
 
     const result = await prisma.$transaction(async (tx: any) => {
       if (existing) {
-        document = await tx.agentDocument.update({
+        createdDocument = await tx.agentDocument.update({
           where: { id: existing.id },
           data: {
             fileUrl,
@@ -155,7 +172,7 @@ export async function POST(req: Request) {
           },
         })
       } else {
-        document = await tx.agentDocument.create({
+        createdDocument = await tx.agentDocument.create({
           data: {
             agentId,
             type: documentType,
@@ -185,14 +202,34 @@ export async function POST(req: Request) {
         })
       }
 
-      return document
+      return createdDocument
     })
 
-    document = result
+    // Success - no cleanup needed
+    gcsKeyToCleanup = null
+    return NextResponse.json(buildApiSuccessEnvelope({ document: result }), { status: 201 })
   } catch (err) {
     console.error('Failed to save agent document:', err)
+
+    // Cleanup GCS object if DB transaction failed
+    if (gcsKeyToCleanup) {
+      await cleanupGcsObject(gcsKeyToCleanup)
+    }
+
     return NextResponse.json(buildApiErrorEnvelope('Failed to save document', 'DOCUMENT_SAVE_FAILED'), { status: 500 })
   }
+}
 
-  return NextResponse.json(buildApiSuccessEnvelope({ document }), { status: 201 })
+/**
+ * Cleanup orphaned GCS object on transaction failure
+ * Best-effort - logs error but doesn't fail the request
+ */
+async function cleanupGcsObject(key: string): Promise<void> {
+  try {
+    await s3DeleteObject({ key })
+    console.log(`[DOCUMENT_CLEANUP] Deleted orphaned GCS object: ${key}`)
+  } catch (err) {
+    console.error(`[DOCUMENT_CLEANUP] Failed to delete orphaned GCS object ${key}:`, err)
+    // Don't throw - this is best-effort cleanup
+  }
 }
