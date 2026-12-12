@@ -1,39 +1,11 @@
-import { NextResponse } from 'next/server'
 import { requireAdminSession } from '@/lib/adminAuth'
 import AdminLayout from '@/components/admin/layout'
 import ProjectListingManagementClient from './client'
+import { getMarketConfiguration, getCityConfiguration } from '@/lib/services/ProjectListingService'
 
 export const metadata = {
   title: 'Project Listing Management | Admin',
   description: 'Manage project listing order and priorities',
-}
-
-async function getMarketConfig() {
-  try {
-    // Fetch from our own API route
-    const baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3000'
-    const response = await fetch(`${baseUrl}/api/admin/projects/market-config`, {
-      cache: 'no-store',
-      headers: {
-        // Note: In a real scenario, you'd pass the user's auth token here
-        // For now, we rely on server-side rendering and the client component's auth
-      },
-    })
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch config: ${response.status}`)
-    }
-
-    const data = await response.json()
-    if (!data.success) {
-      throw new Error(data.message || 'Failed to fetch config')
-    }
-
-    return data.result
-  } catch (error: any) {
-    console.error('[/admin/projects/listing-management]', error)
-    return null
-  }
 }
 
 export default async function ProjectListingManagementPage() {
@@ -61,8 +33,18 @@ export default async function ProjectListingManagementPage() {
     )
   }
 
-  // Fetch configuration
-  const config = await getMarketConfig()
+  // Fetch configuration directly from service (avoids HTTP round-trip and auth issues)
+  let config: { markets: any[]; cities: Record<string, any[]> } | null = null
+  try {
+    const markets = await getMarketConfiguration()
+    const citiesData: Record<string, any[]> = {}
+    for (const market of markets) {
+      citiesData[market.countryIso2] = await getCityConfiguration(market.countryIso2)
+    }
+    config = { markets, cities: citiesData }
+  } catch (error: any) {
+    console.error('[/admin/projects/listing-management] Failed to load configuration:', error)
+  }
 
   if (!config) {
     return (
