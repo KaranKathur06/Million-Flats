@@ -18,8 +18,12 @@ const FALLBACK_IMAGE = "/image-placeholder.svg";
 
 export default function FeaturedDevelopers({
   market,
+  title = "Featured Developers",
+  description = "Trusted developers powering premium off-plan inventory.",
 }: {
   market: CountryCode;
+  title?: string;
+  description?: string;
 }) {
   const [items, setItems] = useState<FeaturedDeveloperItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,10 +66,10 @@ export default function FeaturedDevelopers({
             BUILT BY THE BEST
           </p>
           <h2 className="text-4xl md:text-5xl font-serif font-bold text-dark-blue mb-4">
-            Featured Developers
+            {title}
           </h2>
           <p className="text-lg text-gray-600 max-w-2xl mx-auto">
-            Trusted developers powering premium off-plan inventory.
+            {description}
           </p>
         </div>
 

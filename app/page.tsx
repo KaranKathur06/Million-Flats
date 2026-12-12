@@ -204,7 +204,20 @@ export default async function Home() {
         </>
       ) : null}
 
-      {isHomeSectionEnabled('featured-developers') ? <FeaturedDevelopers market="UAE" /> : null}
+      {isHomeSectionEnabled('featured-developers') ? (
+        <>
+          <FeaturedDevelopers
+            market="UAE"
+            title="Featured UAE Developers"
+            description="Trusted UAE developers powering premium off-plan inventory."
+          />
+          <FeaturedDevelopers
+            market="INDIA"
+            title="Featured India Developers"
+            description="Trusted Indian developers powering premium off-plan inventory."
+          />
+        </>
+      ) : null}
 
       {isHomeSectionEnabled('cta') ? (
         <section className="bg-dark-blue section-spacing">
