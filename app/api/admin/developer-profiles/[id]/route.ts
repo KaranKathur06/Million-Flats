@@ -201,10 +201,24 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
 
     case 'TOGGLE_FEATURED': {
-      const updated = await (prisma as any).developerProfile.update({
-        where: { id: params.id },
-        data: { isFeatured: !profile.isFeatured },
-      })
+      const isFeatured = !profile.isFeatured
+      const operations = [
+        (prisma as any).developerProfile.update({
+          where: { id: params.id },
+          data: { isFeatured },
+        }),
+      ]
+
+      if (profile.linkedDeveloperId) {
+        operations.push(
+          (prisma as any).developer.update({
+            where: { id: profile.linkedDeveloperId },
+            data: { isFeatured },
+          })
+        )
+      }
+
+      const [updated] = await (prisma as any).$transaction(operations)
       return NextResponse.json({ message: `Featured ${updated.isFeatured ? 'enabled' : 'disabled'}.`, profile: updated })
     }
 

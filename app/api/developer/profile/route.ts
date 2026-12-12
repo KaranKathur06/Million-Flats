@@ -58,10 +58,14 @@ export async function PATCH(req: NextRequest) {
     if (key in body) data[key] = body[key]
   }
 
+  const existingProfile = await (prisma as any).developerProfile.findUnique({
+    where: { userId },
+    select: { slug: true, linkedDeveloperId: true },
+  })
+
   // Auto-generate slug from company name if not already set
   if (data.companyName && typeof data.companyName === 'string') {
-    const existing = await (prisma as any).developerProfile.findUnique({ where: { userId }, select: { slug: true } })
-    if (!existing?.slug) {
+    if (!existingProfile?.slug) {
       data.slug = (data.companyName as string)
         .toLowerCase()
         .trim()
@@ -70,11 +74,29 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  // Update the profile
-  const profile = await (prisma as any).developerProfile.update({
-    where: { userId },
-    data,
-  })
+  const profileOperations = [
+    (prisma as any).developerProfile.update({
+      where: { userId },
+      data,
+    }),
+  ]
+
+  if (existingProfile?.linkedDeveloperId) {
+    const publicDeveloperData: Record<string, unknown> = {}
+    if ('logo' in data) publicDeveloperData.logo = data.logo
+    if ('banner' in data) publicDeveloperData.banner = data.banner
+
+    if (Object.keys(publicDeveloperData).length > 0) {
+      profileOperations.push(
+        (prisma as any).developer.update({
+          where: { id: existingProfile.linkedDeveloperId },
+          data: publicDeveloperData,
+        })
+      )
+    }
+  }
+
+  const [profile] = await (prisma as any).$transaction(profileOperations)
 
   // Recompute completion score
   const score = computeProfileCompletion(profile)
