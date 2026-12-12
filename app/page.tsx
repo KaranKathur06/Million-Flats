@@ -193,12 +193,12 @@ export default async function Home() {
           <div className="border-t border-gray-200" />
           <FeaturedProjects
             market="UAE"
-            title="Dubai Properties"
+            title="Dubai Projects"
             description="Carefully selected landmark developments across Dubai and the UAE."
           />
           <FeaturedProjects
             market="INDIA"
-            title="India Properties"
+            title="India Projects"
             description="Carefully selected landmark developments across India's leading markets."
           />
         </>
