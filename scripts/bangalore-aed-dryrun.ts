@@ -20,10 +20,9 @@ interface ProjectCurrencyIssue {
   city: string | null
   countryIso2: string | null
   startingPrice: number | null
-  startingPriceCurrency: string | null
-  developerName: string | null
+  startingPriceCurrency: string
+  developer: { name: string } | null
   createdAt: Date
-  sourceProvider: string | null
 }
 
 async function generateDryRunReport() {
@@ -47,7 +46,6 @@ async function generateDryRunReport() {
       startingPriceCurrency: true,
       developer: { select: { name: true } },
       createdAt: true,
-      sourceProvider: true,
     },
     orderBy: { createdAt: 'desc' },
   })
@@ -87,7 +85,6 @@ async function generateDryRunReport() {
       startingPriceCurrency: true,
       developer: { select: { name: true } },
       createdAt: true,
-      sourceProvider: true,
     },
     orderBy: { createdAt: 'desc' },
   })
@@ -107,9 +104,9 @@ async function generateDryRunReport() {
   // Group by source provider for root cause analysis
   const bySource: Record<string, ProjectCurrencyIssue[]> = {}
   for (const p of bangaloreAEDProjects) {
-    const source = p.sourceProvider || 'UNKNOWN'
+    const source = 'UNKNOWN' // sourceProvider field doesn't exist on Project model
     if (!bySource[source]) bySource[source] = []
-    bySource[source].push(p as ProjectCurrencyIssue)
+    bySource[source].push(p)
   }
 
   console.log('📈 Breakdown by source provider:')
@@ -129,7 +126,7 @@ async function generateDryRunReport() {
     console.log(`    ID: ${p.id} | Slug: ${p.slug}`)
     console.log(`    City: ${p.city} | Country: ${p.countryIso2 || 'NULL'}`)
     console.log(`    Price: ${priceStr} | Developer: ${devName}`)
-    console.log(`    Created: ${p.createdAt.toISOString().split('T')[0]} | Source: ${p.sourceProvider || 'N/A'}`)
+    console.log(`    Created: ${p.createdAt.toISOString().split('T')[0]}`)
     console.log('')
   }
 

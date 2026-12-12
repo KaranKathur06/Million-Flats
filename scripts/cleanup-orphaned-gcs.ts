@@ -44,7 +44,8 @@ async function cleanupOrphanedGcs(args: Args) {
   console.log('')
 
   const cutoffDate = new Date()
-  cutoffDate.setDate(cutoffDate.getDate() - args.olderThanDays)
+  const olderThanDays = args.olderThanDays ?? 7
+  cutoffDate.setDate(cutoffDate.getDate() - olderThanDays)
 
   // 1. Get all agent documents with s3Key
   console.log('📋 Fetching agent documents from database...')
@@ -63,7 +64,7 @@ async function cleanupOrphanedGcs(args: Args) {
     },
   })
 
-  console.log(`Found ${agentDocuments.length} agent documents with s3Key (older than ${args.olderThanDays} days)`)
+  console.log(`Found ${agentDocuments.length} agent documents with s3Key (older than ${olderThanDays} days)`)
   console.log('')
 
   // 2. Check which GCS objects exist
@@ -124,7 +125,7 @@ async function cleanupOrphanedGcs(args: Args) {
       let failed = 0
       for (const o of trueOrphans) {
         try {
-          await s3DeleteObject({ key: o.key })
+          await s3DeleteObject(o.key)
           console.log(`  ✅ Deleted: ${o.key}`)
           deleted++
         } catch (err) {

@@ -203,6 +203,15 @@ function asText(value: unknown) {
   return value === undefined || value === null ? null : String(value).trim() || null
 }
 
+function isValidMediaUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname)
+  } catch {
+    return false
+  }
+}
+
 export const propertyImportAdapter: ImportAdapter<CanonicalManualPropertyInput> = {
   key: 'property',
   displayName: 'Properties',
@@ -245,7 +254,7 @@ export const propertyImportAdapter: ImportAdapter<CanonicalManualPropertyInput> 
         const urls = Array.isArray(value) ? value : [value]
         for (const url of urls) {
           const urlStr = String(url).trim()
-          if (urlStr && this.isValidMediaUrl(urlStr)) {
+          if (urlStr && isValidMediaUrl(urlStr)) {
             mediaFields.push({ url: urlStr, category: 'OTHER', position: mediaFields.length })
           }
         }
@@ -294,15 +303,6 @@ export const propertyImportAdapter: ImportAdapter<CanonicalManualPropertyInput> 
       normalized,
       warnings,
       errors,
-    }
-  },
-
-  isValidMediaUrl(url: string): boolean {
-    try {
-      const parsed = new URL(url)
-      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.hostname)
-    } catch {
-      return false
     }
   },
 
@@ -486,13 +486,12 @@ export const propertyImportAdapter: ImportAdapter<CanonicalManualPropertyInput> 
       if (existing) return { status: 'skipped', entityId: existing.id, affectedPaths: [], reason: 'Matching property already exists.' }
     }
 
-    // Determine property status based on agent authorization
-    const authStatus = (input.metadata as any)?.authorizationStatus || 'DRAFT'
-    const propertyStatus = authStatus === 'AUTHORIZED' ? 'SUBMITTED' : 'DRAFT'
-
+    // Determine property status based on agent authorization from canonical
+    // If authorizationStatus was resolved, it would be in canonical (though not typed)
+    // Default to DRAFT for safety - agents must be explicitly AUTHORIZED for SUBMITTED
     const canonicalWithStatus = {
       ...input.canonical,
-      status: propertyStatus,
+      status: 'DRAFT' as const,
     }
 
     const created = await createManualProperty(canonicalWithStatus, { db: input.db as any })

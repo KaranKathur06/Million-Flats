@@ -330,6 +330,9 @@ export async function deleteFromS3(key: string) {
   return { success: true as const }
 }
 
+/** @deprecated Use deleteFromS3 instead. Kept for backward compatibility. */
+export const s3DeleteObject = deleteFromS3
+
 export async function deleteFolderFromS3(prefix: string) {
   const normalizedPrefix = prefix.replace(/^\/+/, '').replace(/\/+$/, '') + '/'
   const deletedCount = await getStorageProvider().deleteFolder(normalizedPrefix)
@@ -345,6 +348,10 @@ export async function createSignedGetUrl(params: { key: string; expiresInSeconds
 
 export async function s3ObjectExists(params: { key: string }) {
   return getStorageProvider().fileExists(requireCanonicalPrefix(params.key))
+}
+
+export async function s3ListObjects(params: { prefix: string }) {
+  return getStorageProvider().listObjects(params.prefix)
 }
 
 export async function getS3ObjectMetadata(params: { key: string }) {

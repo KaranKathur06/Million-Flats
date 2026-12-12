@@ -1,7 +1,7 @@
 import { Storage } from '@google-cloud/storage'
 import { getGcsStorageConfig, type GcsStorageConfig } from './storage.config'
 import { isStorageNotFound, StorageError } from './storage.errors'
-import type { SignedUrlResult, StorageMetadata, StorageProvider, StorageUploadOptions } from './storage.types'
+import type { SignedUrlResult, StorageMetadata, StorageProvider, StorageUploadOptions, StorageObject } from './storage.types'
 
 function normalizeKey(key: string): string {
   const normalized = String(key || '').trim().replace(/^\/+/, '').replace(/\/+/g, '/')
@@ -115,6 +115,27 @@ export class GcsStorageProvider implements StorageProvider {
       return exists
     } catch (error) {
       throw new StorageError('Failed to check storage object', 'PROVIDER', error)
+    }
+  }
+
+  async listObjects(prefix: string): Promise<StorageObject[]> {
+    try {
+      const normalizedPrefix = normalizeKey(`${prefix.replace(/^\/+|\/+$/g, '')}/`)
+      const [files] = await this.storage.bucket(this.config.bucket).getFiles({ prefix: normalizedPrefix })
+      return files
+        .filter((file) => !file.name.endsWith('/')) // Skip directory markers
+        .map((file) => {
+          const metadata = file.metadata as any
+          return {
+            key: file.name,
+            sizeBytes: Number(metadata.size || 0),
+            contentType: String(metadata.contentType || '').toLowerCase(),
+            lastModified: metadata.updated ? new Date(metadata.updated) : new Date(),
+            etag: typeof metadata.etag === 'string' ? metadata.etag : null,
+          }
+        })
+    } catch (error) {
+      throw new StorageError('Failed to list storage objects', 'PROVIDER', error)
     }
   }
 

@@ -21,6 +21,14 @@ export type SignedUrlResult = {
   expiresInSeconds: number
 }
 
+export type StorageObject = {
+  key: string
+  sizeBytes: number
+  contentType: string
+  lastModified: Date
+  etag: string | null
+}
+
 export interface StorageProvider {
   uploadFile(filePath: string, options: StorageUploadOptions): Promise<void>
   uploadBuffer(buffer: Buffer, options: StorageUploadOptions): Promise<void>
@@ -30,6 +38,7 @@ export interface StorageProvider {
   deleteFiles(keys: string[]): Promise<void>
   deleteFolder(prefix: string): Promise<number>
   fileExists(key: string): Promise<boolean>
+  listObjects(prefix: string): Promise<StorageObject[]>
   getPublicUrl(key: string): string
   getSignedReadUrl(key: string, expiresInSeconds: number): Promise<SignedUrlResult>
   getSignedUploadUrl(key: string, expiresInSeconds: number, contentType: string, cacheControl?: string): Promise<SignedUrlResult>

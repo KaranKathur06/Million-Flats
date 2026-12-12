@@ -226,7 +226,7 @@ export async function POST(req: Request) {
  */
 async function cleanupGcsObject(key: string): Promise<void> {
   try {
-    await s3DeleteObject({ key })
+    await s3DeleteObject(key)
     console.log(`[DOCUMENT_CLEANUP] Deleted orphaned GCS object: ${key}`)
   } catch (err) {
     console.error(`[DOCUMENT_CLEANUP] Failed to delete orphaned GCS object ${key}:`, err)
